@@ -1,0 +1,26 @@
+# Build / IDE
+**/bin/
+**/obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+
+# Logs / local runtime
+*.log
+api.err.log
+api.log
+web.err.log
+web.log
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db

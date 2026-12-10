@@ -1,0 +1,38 @@
+@if (TotalItems > 0 && PageSize > 0)
+{
+    var totalPages = Math.Max(1, (int)Math.Ceiling(TotalItems / (double)PageSize));
+    var page = Math.Clamp(Page <= 0 ? 1 : Page, 1, totalPages);
+    var from = ((page - 1) * PageSize) + 1;
+    var to = Math.Min(page * PageSize, TotalItems);
+
+    <div class="inv-pagination-bar">
+        <div class="inv-pagination-info text-muted small">
+            Mostrando @from-@to de @TotalItems
+        </div>
+        @if (totalPages > 1)
+        {
+            <div class="inv-pagination">
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(page <= 1)" @onclick="() => OnPageChanged.InvokeAsync(1)" title="Primera">
+                    <span aria-hidden="true">&laquo;</span>
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(page <= 1)" @onclick="() => OnPageChanged.InvokeAsync(page - 1)" title="Anterior">
+                    <span aria-hidden="true">&lsaquo;</span>
+                </button>
+                <span class="inv-pagination-page">@($"Página {page} de {totalPages}")</span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(page >= totalPages)" @onclick="() => OnPageChanged.InvokeAsync(page + 1)" title="Siguiente">
+                    <span aria-hidden="true">&rsaquo;</span>
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(page >= totalPages)" @onclick="() => OnPageChanged.InvokeAsync(totalPages)" title="Última">
+                    <span aria-hidden="true">&raquo;</span>
+                </button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Page { get; set; }
+    [Parameter] public int PageSize { get; set; }
+    [Parameter] public int TotalItems { get; set; }
+    [Parameter] public EventCallback<int> OnPageChanged { get; set; }
+}

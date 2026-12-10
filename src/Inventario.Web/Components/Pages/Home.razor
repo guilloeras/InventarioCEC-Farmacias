@@ -1,0 +1,355 @@
+@page "/"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using System.Globalization
+@using System.Net
+@inject IApiClient Api
+
+<PageTitle>Dashboard - Inventario CEC</PageTitle>
+
+<div class="reposicion-page dashboard-page">
+    <div class="page-head">
+        <div>
+            <h1>Dashboard</h1>
+            <p class="page-subtitle">Indicadores de inventario, vencimientos y reposición actualizados desde la API.</p>
+        </div>
+        <div class="dashboard-head-actions">
+            <AuthorizeView>
+                <Authorized>
+                    <span class="dashboard-user">@context.User.Identity?.Name · @context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value</span>
+                </Authorized>
+            </AuthorizeView>
+            <button class="btn btn-outline-primary btn-sm" @onclick="Cargar" disabled="@cargando">
+                @(cargando ? "Actualizando..." : "Actualizar")
+            </button>
+        </div>
+    </div>
+
+    @if (cargando)
+    {
+        <div class="dashboard-loading mb-3">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span class="ms-2">Cargando indicadores...</span>
+        </div>
+    }
+
+    <div class="row g-3 dashboard-kpis">
+        <div class="col-6 col-lg-2">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Valor del inventario</span>
+                <span class="inv-stat-value">@FormatoMoneda(valoracion?.ValorCostoTotal)</span>
+                <span class="inv-stat-note">Costo total</span>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Unidades en stock</span>
+                <span class="inv-stat-value">@FormatoEntero(valoracion?.TotalUnidades)</span>
+                <span class="inv-stat-note">Stock físico activo</span>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Bajo mínimo</span>
+                <span class="inv-stat-value text-danger">@FormatoEntero(AlertasStock)</span>
+                <span class="inv-stat-note">Sucursal · artículo</span>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Vence en 30 días</span>
+                <span class="inv-stat-value text-warning-emphasis">@FormatoEntero(UnidadesPorVencer)</span>
+                <span class="inv-stat-note">Unidades por lote</span>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Órdenes pendientes</span>
+                <span class="inv-stat-value">@FormatoEntero(OrdenesPendientes)</span>
+                <span class="inv-stat-note">Por recibir</span>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Lotes activos</span>
+                <span class="inv-stat-value">@FormatoEntero(LotesActivos)</span>
+                <span class="inv-stat-note">Con stock disponible</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-1">
+        <div class="col-12 col-xl-7">
+            <DashboardBarChart Title="Valor del inventario por sucursal"
+                               Subtitle="Costo total"
+                               Items="@BarrasValor"
+                               Error="@errorValoracion" />
+        </div>
+        <div class="col-12 col-xl-5">
+            <DashboardDonutChart Title="Vencimientos por franja"
+                                 Subtitle="Unidades"
+                                 Segments="@SegmentosVencimiento"
+                                 CenterValue="@FormatoEntero(TotalUnidadesVencimiento)"
+                                 CenterLabel="Unidades"
+                                 Error="@errorVencimientos" />
+        </div>
+        <div class="col-12 col-xl-5">
+            <DashboardColumnChart Title="Órdenes de compra por estado"
+                                  Subtitle="@($"Total: {FormatoEntero(ordenes?.TotalItems ?? ordenes?.Items.Count ?? 0)}")"
+                                  Items="@ColumnasOrdenes"
+                                  Error="@errorOrdenes" />
+        </div>
+        <div class="col-12 col-xl-7">
+            <DashboardBarChart Title="Stock por debajo del mínimo"
+                               Subtitle="Top 5 · disponible vs mínimo"
+                               Items="@BarrasStockCritico"
+                               Error="@(errorStock ?? errorArticulos)" />
+        </div>
+    </div>
+
+    <div class="row g-3 mt-1 dashboard-links">
+        <div class="col-md-4">
+            <div class="inv-card">
+                <div class="card-body d-flex justify-content-between align-items-center gap-3">
+                    <div>
+                        <h6 class="mb-1">Inventario</h6>
+                        <span class="inv-stat-note">Stock, traspasos y movimientos</span>
+                    </div>
+                    <a href="/inventario" class="btn btn-outline-primary btn-sm">Ir</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="inv-card">
+                <div class="card-body d-flex justify-content-between align-items-center gap-3">
+                    <div>
+                        <h6 class="mb-1">Reportes</h6>
+                        <span class="inv-stat-note">Valoración y antigüedad</span>
+                    </div>
+                    <a href="/reportes" class="btn btn-outline-primary btn-sm">Ir</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="inv-card">
+                <div class="card-body d-flex justify-content-between align-items-center gap-3">
+                    <div>
+                        <h6 class="mb-1">Administración</h6>
+                        <span class="inv-stat-note">Artículos, sucursales y usuarios</span>
+                    </div>
+                    <a href="/admin/articulos" class="btn btn-outline-primary btn-sm">Ir</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const string PendienteBorrador = "Borrador";
+    private const string PendienteOrdenada = "Ordenada";
+    private const string PendienteParcial = "Parcial";
+
+    private ValoracionInventarioDto? valoracion;
+    private AntiguedadVencimientoDto? antiguedad;
+    private PagedResult<StockLoteDto>? stock;
+    private PagedResult<ArticuloDto>? articulos;
+    private PagedResult<OrdenCompraDto>? ordenes;
+    private bool cargando;
+    private string? errorValoracion;
+    private string? errorVencimientos;
+    private string? errorStock;
+    private string? errorArticulos;
+    private string? errorOrdenes;
+
+    protected override async Task OnInitializedAsync() => await Cargar();
+
+    private async Task Cargar()
+    {
+        cargando = true;
+        errorValoracion = null;
+        errorVencimientos = null;
+        errorStock = null;
+        errorArticulos = null;
+        errorOrdenes = null;
+
+        try
+        {
+            await Task.WhenAll(
+                CargarSeccionAsync(
+                    () => Api.GetAsync<ValoracionInventarioDto>("/api/reportes/valoracion-inventario"),
+                    resultado => valoracion = resultado,
+                    mensaje => errorValoracion = mensaje),
+                CargarSeccionAsync(
+                    () => Api.GetAsync<AntiguedadVencimientoDto>("/api/reportes/antiguedad-vencimientos"),
+                    resultado => antiguedad = resultado,
+                    mensaje => errorVencimientos = mensaje),
+                CargarSeccionAsync(
+                    () => Api.GetAsync<PagedResult<StockLoteDto>>("/api/inventario/stock?soloConStock=true&pageSize=500"),
+                    resultado => stock = resultado,
+                    mensaje => errorStock = mensaje),
+                CargarSeccionAsync(
+                    () => Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?pageSize=500&activo=true"),
+                    resultado => articulos = resultado,
+                    mensaje => errorArticulos = mensaje),
+                CargarSeccionAsync(
+                    () => Api.GetAsync<PagedResult<OrdenCompraDto>>("/api/ordenes-compra?pageSize=500"),
+                    resultado => ordenes = resultado,
+                    mensaje => errorOrdenes = mensaje));
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private static async Task CargarSeccionAsync<T>(
+        Func<Task<T?>> consulta,
+        Action<T?> asignar,
+        Action<string> registrarError)
+    {
+        try
+        {
+            asignar(await consulta());
+        }
+        catch (ApiException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
+        {
+            registrarError("Sin permiso para consultar este indicador.");
+        }
+        catch (Exception ex)
+        {
+            registrarError($"No se pudo cargar este indicador: {ex.Message}");
+        }
+    }
+
+    private DateOnly Hoy => DateOnly.FromDateTime(DateTime.Today);
+
+    private long AlertasStock => FilasStockCritico.Count();
+
+    private long UnidadesPorVencer => (stock?.Items ?? [])
+        .Where(x => x.FechaVencimiento <= Hoy.AddDays(30))
+        .Sum(x => Math.Max(0, x.StockFisico));
+
+    private long? OrdenesPendientes => (ordenes?.Items ?? [])
+        .Count(x => x.Estado is PendienteBorrador or PendienteOrdenada or PendienteParcial);
+
+    private long? LotesActivos => valoracion?.Sucursales.Sum(x => (long?)x.Lotes)
+        ?? (stock?.Items.Select(x => x.LoteId).Distinct().Count());
+
+    private IReadOnlyList<DashboardBarItem> BarrasValor =>
+        (valoracion?.Sucursales ?? [])
+            .OrderByDescending(x => x.ValorCosto)
+            .Select(x => new DashboardBarItem
+            {
+                Label = x.SucursalCodigo,
+                Value = (double)x.ValorCosto,
+                DisplayValue = FormatoMoneda(x.ValorCosto)
+            })
+            .ToList();
+
+    private long TotalUnidadesVencimiento => SegmentosVencimiento.Sum(x => (long)x.Value);
+
+    private IReadOnlyList<DashboardDonutSegment> SegmentosVencimiento
+    {
+        get
+        {
+            var filas = antiguedad?.Sucursales ?? [];
+            long Vencido() => filas.Sum(x => x.VencidoUnidades);
+            long Dias0a30() => filas.Sum(x => x.Dias0a30Unidades);
+            long Dias31a60() => filas.Sum(x => x.Dias31a60Unidades);
+            long Dias61a90() => filas.Sum(x => x.Dias61a90Unidades);
+            long Dias91a180() => filas.Sum(x => x.Dias91a180Unidades);
+            long MasDe180() => filas.Sum(x => x.MasDe180Unidades);
+
+            return
+            [
+                Segmento("Vencido", Vencido(), "#f04438"),
+                Segmento("0-30 días", Dias0a30(), "#f79009"),
+                Segmento("31-60 días", Dias31a60(), "#fdb022"),
+                Segmento("61-90 días", Dias61a90(), "#12b76a"),
+                Segmento("91-180 días", Dias91a180(), "#2e90fa"),
+                Segmento(">180 días", MasDe180(), "#6941c6")
+            ];
+        }
+    }
+
+    private static DashboardDonutSegment Segmento(string etiqueta, long unidades, string color) => new()
+    {
+        Label = etiqueta,
+        Value = unidades,
+        DisplayValue = FormatoEntero(unidades) ?? "0",
+        Color = color
+    };
+
+    private IReadOnlyList<DashboardColumnItem> ColumnasOrdenes
+    {
+        get
+        {
+            var filas = ordenes?.Items ?? [];
+            long Cantidad(string estado) => filas.Count(x =>
+                string.Equals(x.Estado, estado, StringComparison.OrdinalIgnoreCase));
+
+            return
+            [
+                Columna("Borrador", Cantidad(PendienteBorrador), "neutral"),
+                Columna("Ordenada", Cantidad(PendienteOrdenada), "accent"),
+                Columna("Parcial", Cantidad(PendienteParcial), "warning"),
+                Columna("Recibida", Cantidad("Recibida"), "success"),
+                Columna("Cerrada", Cantidad("CerradaCorta"), "neutral"),
+                Columna("Cancelada", Cantidad("Cancelada"), "danger")
+            ];
+        }
+    }
+
+    private static DashboardColumnItem Columna(string etiqueta, long cantidad, string tono) => new()
+    {
+        Label = etiqueta,
+        Value = cantidad,
+        DisplayValue = cantidad.ToString(CultureInfo.InvariantCulture),
+        Tone = tono
+    };
+
+    private IEnumerable<StockCritico> FilasStockCritico
+    {
+        get
+        {
+            var minimos = (articulos?.Items ?? []).ToDictionary(x => x.Id, x => x.StockMinimo);
+            return (stock?.Items ?? [])
+                .GroupBy(x => new { x.SucursalId, x.ArticuloId })
+                .Select(grupo =>
+                {
+                    var ejemplo = grupo.First();
+                    var disponible = grupo.Sum(x => Math.Max(0, x.StockDisponible));
+                    var minimo = minimos.TryGetValue(grupo.Key.ArticuloId, out var valor) ? valor : 0;
+                    return new StockCritico(
+                        ejemplo.SucursalCodigo,
+                        ejemplo.ArticuloCodigo,
+                        disponible,
+                        minimo);
+                })
+                .Where(x => x.Minimo > 0 && x.Disponible < x.Minimo)
+                .OrderBy(x => (double)x.Disponible / x.Minimo);
+        }
+    }
+
+    private IReadOnlyList<DashboardBarItem> BarrasStockCritico => FilasStockCritico
+        .Take(5)
+        .Select(x => new DashboardBarItem
+        {
+            Label = $"{x.SucursalCodigo} · {x.ArticuloCodigo}",
+            Value = x.Disponible,
+            Marker = x.Minimo,
+            DisplayValue = $"{FormatoEntero(x.Disponible)} / {FormatoEntero(x.Minimo)}",
+            Tone = "danger"
+        })
+        .ToList();
+
+    private static string FormatoMoneda(decimal valor) =>
+        $"${valor.ToString("#,##0.00", CultureInfo.InvariantCulture)}";
+
+    private static string? FormatoMoneda(decimal? valor) => valor is null
+        ? "—"
+        : FormatoMoneda(valor.Value);
+
+    private static string? FormatoEntero(long? valor) => valor?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+
+    private sealed record StockCritico(string SucursalCodigo, string ArticuloCodigo, long Disponible, int Minimo);
+}

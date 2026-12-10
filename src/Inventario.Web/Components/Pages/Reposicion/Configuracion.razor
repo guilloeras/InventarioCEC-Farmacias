@@ -1,0 +1,362 @@
+@page "/reposicion/configuracion"
+@attribute [Authorize]
+@inject IApiClient Api
+
+<PageTitle>Configuración de reposición</PageTitle>
+
+<div class="reposicion-page">
+<div class="page-head">
+    <div>
+        <h1>Configuración de reposición</h1>
+        <p class="page-subtitle">Umbrales, cantidad fija, días de cobertura y seguridad por artículo y sucursal.</p>
+    </div>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+<div class="card inv-card mb-4">
+    <div class="card-body">
+        <div class="row g-3 inv-toolbar">
+            <div class="col-md-6">
+                <label class="form-label">Sucursal</label>
+                <select class="form-select" @bind="sucursalId" @bind:after="OnSucursalCambiada">
+                    <option value="0">Seleccione...</option>
+                    @foreach (var s in sucursales)
+                    {
+                        <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Artículo</label>
+                <select class="form-select" @bind="articuloId" @bind:after="OnArticuloCambiado">
+                    <option value="0">Seleccione...</option>
+                    @foreach (var a in articulos)
+                    {
+                        <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                    }
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (articuloId == 0)
+{
+    <div class="inv-empty">Seleccione un artículo para ver su configuración.</div>
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card inv-card h-100">
+                <div class="card-header fw-semibold">Configuración global del artículo</div>
+                <div class="card-body">
+                    @if (configGlobal is null)
+                    {
+                        <p class="text-muted">Cargando configuración...</p>
+                    }
+                    else
+                    {
+                        <dl class="row mb-3">
+                            <dt class="col-sm-6">Artículo</dt>
+                            <dd class="col-sm-6">@configGlobal.ArticuloCodigo - @configGlobal.ArticuloNombre</dd>
+                            <dt class="col-sm-6">Stock mínimo global</dt>
+                            <dd class="col-sm-6">@configGlobal.StockMinimoGlobal</dd>
+                        </dl>
+                        <AuthorizeView Policy="@PermisosWeb.ReposicionAdministrar">
+                            <Authorized>
+                                <div class="mb-3">
+                                    <label class="form-label">Cantidad fija de reposición</label>
+                                    <input type="number" class="form-control" @bind="formGlobal.CantidadFijaReposicion" placeholder="Vacío = calcular por cobertura" />
+                                    <div class="form-text">Si se indica, tiene prioridad sobre el cálculo por demanda.</div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Días de cobertura</label>
+                                    <input type="number" class="form-control" @bind="formGlobal.DiasCobertura" placeholder="Vacío = 2× umbral" />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Días de seguridad</label>
+                                    <input type="number" class="form-control" @bind="formGlobal.DiasSeguridad" />
+                                </div>
+                                <button class="btn btn-primary" @onclick="GuardarGlobal" disabled="@guardando">
+                                    @(guardando ? "Guardando..." : "Guardar configuración global")
+                                </button>
+                            </Authorized>
+                            <NotAuthorized>
+                                <p class="text-muted mb-0">Cantidad fija: @(configGlobal.CantidadFijaReposicion?.ToString() ?? "No definida")</p>
+                                <p class="text-muted mb-0">Días de cobertura: @(configGlobal.DiasCobertura?.ToString() ?? "No definidos")</p>
+                                <p class="text-muted mb-0">Días de seguridad: @configGlobal.DiasSeguridad</p>
+                            </NotAuthorized>
+                        </AuthorizeView>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card inv-card h-100">
+                <div class="card-header fw-semibold">Umbral local por sucursal</div>
+                <div class="card-body">
+                    @if (sucursalId == 0)
+                    {
+                        <p class="text-muted">Seleccione una sucursal para ver el umbral local.</p>
+                    }
+                    else if (configLocal is null)
+                    {
+                        <p class="text-muted">Cargando umbral local...</p>
+                    }
+                    else
+                    {
+                        <dl class="row mb-3">
+                            <dt class="col-sm-6">Sucursal</dt>
+                            <dd class="col-sm-6">@configLocal.SucursalNombre</dd>
+                            <dt class="col-sm-6">Stock mínimo global</dt>
+                            <dd class="col-sm-6">@configLocal.StockMinimoGlobal</dd>
+                            <dt class="col-sm-6">Umbral local vigente</dt>
+                            <dd class="col-sm-6">@(configLocal.StockMinimoLocal?.ToString() ?? "Usa el global")</dd>
+                        </dl>
+                        <AuthorizeView Policy="@PermisosWeb.ReposicionAdministrar">
+                            <Authorized>
+                                <div class="mb-3">
+                                    <label class="form-label">Stock mínimo local</label>
+                                    <input type="number" class="form-control" @bind="formLocal.StockMinimoLocal" placeholder="Vacío = usar el global" />
+                                    <div class="form-text">Este valor sobrescribe el umbral global solo en la sucursal seleccionada.</div>
+                                </div>
+                                <button class="btn btn-primary" @onclick="GuardarLocal" disabled="@guardando">Guardar umbral local</button>
+                                @if (configLocal.StockMinimoLocal.HasValue)
+                                {
+                                    <button class="btn btn-outline-danger ms-2" @onclick="QuitarLocal" disabled="@guardando">Quitar override</button>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (sucursalId > 0 && overridesSucursal.Count > 0)
+    {
+        <div class="card inv-card mt-4">
+            <div class="card-header fw-semibold">Overrides configurados en @nombreSucursal</div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover inv-table">
+                        <thead>
+                            <tr>
+                                <th>Artículo</th>
+                                <th>Mínimo global</th>
+                                <th>Mínimo local</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var o in overridesSucursal)
+                            {
+                                <tr>
+                                    <td>@o.ArticuloCodigo - @o.ArticuloNombre</td>
+                                    <td>@o.StockMinimoGlobal</td>
+                                    <td>@o.StockMinimoLocal</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+}
+</div>
+
+@code {
+    private List<ArticuloDto> articulos = [];
+    private List<SucursalDto> sucursales = [];
+    private List<ConfiguracionReposicionSucursalDto> overridesSucursal = [];
+    private ConfiguracionReposicionArticuloDto? configGlobal;
+    private ConfiguracionReposicionSucursalDto? configLocal;
+    private UpsertConfiguracionReposicionArticuloRequest formGlobal = new();
+    private UpsertConfiguracionReposicionSucursalRequest formLocal = new();
+    private int articuloId;
+    private int sucursalId;
+    private bool guardando;
+    private string? error;
+    private string? mensaje;
+
+    private string nombreSucursal => sucursales.FirstOrDefault(x => x.Id == sucursalId)?.Nombre ?? string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var articulosTask = Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?pageSize=500");
+            var sucursalesTask = Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true");
+            await Task.WhenAll(articulosTask, sucursalesTask);
+            articulos = (await articulosTask)?.Items ?? [];
+            sucursales = (await sucursalesTask)?.Where(x => x.Activo).ToList() ?? [];
+
+            sucursalId = sucursales.FirstOrDefault()?.Id ?? 0;
+            articuloId = articulos.FirstOrDefault()?.Id ?? 0;
+
+            await CargarOverrides();
+            await CargarConfiguracion();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task OnSucursalCambiada()
+    {
+        error = null;
+        mensaje = null;
+        await CargarOverrides();
+        await CargarLocal();
+    }
+
+    private async Task OnArticuloCambiado() => await CargarConfiguracion();
+
+    private async Task CargarConfiguracion()
+    {
+        configGlobal = null;
+        configLocal = null;
+        error = null;
+        mensaje = null;
+
+        if (articuloId <= 0)
+            return;
+
+        try
+        {
+            configGlobal = await Api.GetAsync<ConfiguracionReposicionArticuloDto>(
+                $"/api/reposicion/configuracion/articulos/{articuloId}");
+
+            formGlobal = new UpsertConfiguracionReposicionArticuloRequest
+            {
+                CantidadFijaReposicion = configGlobal?.CantidadFijaReposicion,
+                DiasCobertura = configGlobal?.DiasCobertura,
+                DiasSeguridad = configGlobal?.DiasSeguridad ?? 3
+            };
+
+            await CargarLocal();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task CargarLocal()
+    {
+        configLocal = null;
+
+        if (articuloId <= 0 || sucursalId <= 0)
+            return;
+
+        try
+        {
+            configLocal = await Api.GetAsync<ConfiguracionReposicionSucursalDto>(
+                $"/api/reposicion/configuracion/sucursales/{sucursalId}/articulos/{articuloId}");
+
+            formLocal = new UpsertConfiguracionReposicionSucursalRequest
+            {
+                StockMinimoLocal = configLocal?.StockMinimoLocal
+            };
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task CargarOverrides()
+    {
+        overridesSucursal = [];
+
+        if (sucursalId <= 0)
+            return;
+
+        try
+        {
+            overridesSucursal = await Api.GetAsync<List<ConfiguracionReposicionSucursalDto>>(
+                $"/api/reposicion/configuracion/sucursales/{sucursalId}") ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task GuardarGlobal()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            configGlobal = await Api.PutAsync<UpsertConfiguracionReposicionArticuloRequest, ConfiguracionReposicionArticuloDto>(
+                $"/api/reposicion/configuracion/articulos/{articuloId}", formGlobal);
+            mensaje = "Configuración global guardada.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task GuardarLocal()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            configLocal = await Api.PutAsync<UpsertConfiguracionReposicionSucursalRequest, ConfiguracionReposicionSucursalDto>(
+                $"/api/reposicion/configuracion/sucursales/{sucursalId}/articulos/{articuloId}", formLocal);
+            mensaje = "Umbral local guardado.";
+            await CargarOverrides();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task QuitarLocal()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/reposicion/configuracion/sucursales/{sucursalId}/articulos/{articuloId}");
+            mensaje = "Override local eliminado. Se usa el umbral global.";
+            await CargarLocal();
+            await CargarOverrides();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+}

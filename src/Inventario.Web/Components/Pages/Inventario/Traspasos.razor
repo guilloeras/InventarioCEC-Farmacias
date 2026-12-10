@@ -1,0 +1,246 @@
+@page "/inventario/traspasos"
+@attribute [Authorize(Policy = PermisosWeb.InventarioAdministrar)]
+@inject IApiClient Api
+
+<PageTitle>Traspasos</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Traspaso entre sucursales</h1>
+    <a class="btn btn-outline-primary" href="/inventario">Volver a stock</a>
+</div>
+
+<div class="alert alert-info">
+    Seleccione la sucursal de origen. El sistema descuenta por FEFO y registra el kardex en ambas sucursales.
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (resultado is not null)
+{
+    <div class="card mb-4">
+        <div class="card-header">Traspaso @resultado.Referencia</div>
+        <div class="card-body">
+            <p>Origen: @NombreSucursal(resultado.SucursalOrigenId) | Destino: @NombreSucursal(resultado.SucursalDestinoId) | Fecha: @resultado.FechaTraspaso.LocalDateTime</p>
+            <table class="table table-sm">
+                <thead>
+                    <tr>
+                        <th>Artículo</th>
+                        <th>Lote</th>
+                        <th>Vence</th>
+                        <th>Cantidad</th>
+                        <th>Costo unitario</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in resultado.Lineas)
+                    {
+                        <tr>
+                            <td>@NombreArticulo(l.ArticuloId)</td>
+                            <td>@l.CodigoLote</td>
+                            <td>@l.FechaVencimiento</td>
+                            <td>@l.Cantidad</td>
+                            <td>@l.CostoUnitario.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <button class="btn btn-primary" @onclick="Nuevo">Registrar otro traspaso</button>
+        </div>
+    </div>
+}
+
+@if (form is not null)
+{
+    <div class="card">
+        <div class="card-header">Datos del traspaso</div>
+        <div class="card-body">
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Sucursal origen</label>
+                    <select class="form-select" @bind="form.SucursalOrigenId" @bind:after="OnOrigenChanged">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var s in sucursales)
+                        {
+                            <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Sucursal destino</label>
+                    <select class="form-select" @bind="form.SucursalDestinoId">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var s in sucursales.Where(s => s.Id != form.SucursalOrigenId))
+                        {
+                            <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Observación</label>
+                    <input class="form-control" @bind="form.Observacion" maxlength="500" />
+                </div>
+            </div>
+
+            <h5>Artículos</h5>
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th style="min-width: 300px">Artículo</th>
+                        <th>Cantidad</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var linea in form.Lineas)
+                    {
+                        <tr>
+                            <td>
+                                <select class="form-select form-select-sm" @bind="linea.ArticuloId">
+                                    <option value="0">Seleccione...</option>
+                                    @foreach (var a in articulos)
+                                    {
+                                        <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                                    }
+                                </select>
+                            </td>
+                            <td><input type="number" class="form-control form-control-sm" @bind="linea.Cantidad" /></td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => QuitarLinea(linea)" disabled="@(form.Lineas.Count == 1)">Quitar</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="AgregarLinea">Agregar artículo</button>
+
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Registrando..." : "Registrar traspaso")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<SucursalDto> sucursales = [];
+    private List<ArticuloDto> articulos = [];
+    private TraspasoForm? form;
+    private TraspasoResultado? resultado;
+    private bool guardando;
+    private string? error;
+    private string? mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales = await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? [];
+            var paged = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos = paged?.Items ?? [];
+            Nuevo();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void Nuevo()
+    {
+        form = new TraspasoForm();
+        form.Lineas.Add(new LineaForm());
+        resultado = null;
+        error = null;
+        mensaje = null;
+    }
+
+    private void OnOrigenChanged()
+    {
+        if (form is not null && form.SucursalDestinoId == form.SucursalOrigenId)
+        {
+            form.SucursalDestinoId = 0;
+        }
+    }
+
+    private void AgregarLinea() => form?.Lineas.Add(new LineaForm());
+
+    private void QuitarLinea(LineaForm linea)
+    {
+        if (form is null || form.Lineas.Count <= 1)
+            return;
+
+        form.Lineas.Remove(linea);
+    }
+
+    private string NombreArticulo(int id) => articulos.FirstOrDefault(a => a.Id == id)?.Nombre ?? $"Artículo {id}";
+    private string NombreSucursal(int id) => sucursales.FirstOrDefault(s => s.Id == id)?.Nombre ?? $"Sucursal {id}";
+
+    private async Task Guardar()
+    {
+        if (form is null)
+            return;
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (form.SucursalOrigenId <= 0)
+                throw new InvalidOperationException("Seleccione la sucursal origen.");
+
+            if (form.SucursalDestinoId <= 0)
+                throw new InvalidOperationException("Seleccione la sucursal destino.");
+
+            if (form.SucursalOrigenId == form.SucursalDestinoId)
+                throw new InvalidOperationException("La sucursal origen y destino deben ser distintas.");
+
+            if (form.Lineas.Any(l => l.ArticuloId <= 0 || l.Cantidad <= 0))
+                throw new InvalidOperationException("Complete artículo y cantidad en todas las líneas.");
+
+            var request = new TraspasoRequest
+            {
+                SucursalOrigenId = form.SucursalOrigenId,
+                SucursalDestinoId = form.SucursalDestinoId,
+                Observacion = form.Observacion,
+                Items = form.Lineas.Select(l => new TraspasoItemRequest
+                {
+                    ArticuloId = l.ArticuloId,
+                    Cantidad = l.Cantidad
+                }).ToList()
+            };
+
+            resultado = await Api.PostAsync<TraspasoRequest, TraspasoResultado>("/api/inventario/traspasos", request);
+            mensaje = "Traspaso registrado correctamente.";
+            form = null;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    public class TraspasoForm
+    {
+        public int SucursalOrigenId { get; set; }
+        public int SucursalDestinoId { get; set; }
+        public string? Observacion { get; set; }
+        public List<LineaForm> Lineas { get; set; } = [];
+    }
+
+    public class LineaForm
+    {
+        public int ArticuloId { get; set; }
+        public int Cantidad { get; set; }
+    }
+}

@@ -1,0 +1,56 @@
+@using System.Globalization
+
+<div class="inv-card dashboard-chart-card">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>@Title</span>
+        @if (!string.IsNullOrWhiteSpace(Subtitle))
+        {
+            <small class="inv-sheet-meta">@Subtitle</small>
+        }
+    </div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="alert alert-warning py-2 px-3 mb-0 small">@Error</div>
+        }
+        else if (Items.Count == 0)
+        {
+            <div class="inv-empty py-4">@EmptyMessage</div>
+        }
+        else
+        {
+            <div class="inv-hbar-chart">
+                @foreach (var item in Items)
+                {
+                    <div class="inv-hbar-row">
+                        <div class="inv-hbar-label" title="@item.Label">@item.Label</div>
+                        <div class="inv-hbar-track">
+                            <div class="inv-hbar-fill tone-@item.Tone" style="width: @(Ancho(item.Value))%"></div>
+                            @if (item.Marker is not null)
+                            {
+                                <div class="inv-hbar-marker" style="left: @(Ancho(item.Marker.Value))%" title="Umbral mínimo"></div>
+                            }
+                        </div>
+                        <div class="inv-hbar-value">@item.DisplayValue</div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public IReadOnlyList<DashboardBarItem> Items { get; set; } = [];
+    [Parameter] public string EmptyMessage { get; set; } = "Sin datos disponibles.";
+    [Parameter] public string? Error { get; set; }
+
+    private double Maximo => Items.Count == 0
+        ? 1
+        : Math.Max(1, Items.Max(x => Math.Max(x.Value, x.Marker ?? 0)));
+
+    private string Ancho(double valor) => Formato(Math.Clamp(valor / Maximo * 100, 0, 100));
+
+    private static string Formato(double valor) => valor.ToString("0.##", CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,56 @@
+@using System.Globalization
+
+<div class="inv-card dashboard-chart-card">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>@Title</span>
+        @if (!string.IsNullOrWhiteSpace(Subtitle))
+        {
+            <small class="inv-sheet-meta">@Subtitle</small>
+        }
+    </div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="alert alert-warning py-2 px-3 mb-0 small">@Error</div>
+        }
+        else if (Items.Count == 0)
+        {
+            <div class="inv-empty py-4">@EmptyMessage</div>
+        }
+        else
+        {
+            <div class="inv-col-chart">
+                @foreach (var item in Items)
+                {
+                    <div class="inv-col-item" title="@item.Label">
+                        <span class="inv-col-value">@item.DisplayValue</span>
+                        <div class="inv-col-track">
+                            <div class="inv-col-fill tone-@item.Tone" style="height: @(Altura(item.Value))%"></div>
+                        </div>
+                        <span class="inv-col-label">@item.Label</span>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public IReadOnlyList<DashboardColumnItem> Items { get; set; } = [];
+    [Parameter] public string EmptyMessage { get; set; } = "Sin datos disponibles.";
+    [Parameter] public string? Error { get; set; }
+
+    private double Maximo => Items.Count == 0 ? 1 : Math.Max(1, Items.Max(x => x.Value));
+
+    private string Altura(double valor)
+    {
+        var porcentaje = Math.Clamp(valor / Maximo * 100, 0, 100);
+        if (valor > 0 && porcentaje < 4)
+        {
+            porcentaje = 4;
+        }
+        return porcentaje.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+}

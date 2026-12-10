@@ -1,0 +1,657 @@
+@page "/reposicion/sugerencias"
+@attribute [Authorize]
+@inject IApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Sugerencias de reposición</PageTitle>
+
+<div class="reposicion-page">
+<div class="page-head">
+    <div>
+        <h1>Sugerencias de reposición</h1>
+        <p class="page-subtitle">Calculadas a partir de umbrales, demanda, stock en pedido y tiempos de entrega.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary" @onclick="Imprimir">Imprimir</button>
+        <button class="btn btn-outline-secondary" @onclick="Cargar" disabled="@cargando">Actualizar</button>
+    </div>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (textoCopiaManual is not null)
+{
+    <div class="card inv-card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span class="fw-semibold">Copiar hoja manualmente</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => textoCopiaManual = null">Cerrar</button>
+        </div>
+        <div class="card-body">
+            <p class="small text-muted mb-2">El navegador no permitió acceder al portapapeles. Seleccione y copie el contenido.</p>
+            <textarea class="form-control" rows="8" readonly @bind="textoCopiaManual"></textarea>
+        </div>
+    </div>
+}
+
+<div class="card inv-card mb-3 inv-toolbar-card">
+    <div class="card-body">
+        <div class="row g-3 align-items-end inv-toolbar">
+            <div class="col-md-4">
+                <label class="form-label">Sucursal solicitante</label>
+                <select class="form-select" @bind="sucursalId" @bind:after="Cargar">
+                    <option value="0">Seleccione...</option>
+                    @foreach (var s in sucursales)
+                    {
+                        <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Proveedor</label>
+                <select class="form-select" @bind="proveedorId" @bind:after="Cargar">
+                    <option value="0">Todos</option>
+                    @foreach (var p in proveedores)
+                    {
+                        <option value="@p.Id">@p.Codigo - @p.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" @bind="incluirSinProveedor" id="incluir-sin-proveedor" @bind:after="Cargar" />
+                    <label class="form-check-label" for="incluir-sin-proveedor">Incluir artículos sin proveedor</label>
+                </div>
+                <button class="btn btn-primary" @onclick="Cargar" disabled="@cargando">Calcular sugerencias</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (cargando)
+{
+    <div class="inv-empty">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-muted mt-3 mb-0">Calculando sugerencias...</p>
+    </div>
+}
+else if (sugerencias is null)
+{
+    <div class="inv-empty">Seleccione una sucursal y presione «Calcular sugerencias».</div>
+}
+else if (gruposHoja.Count == 0 && LineasExcluidas.Count == 0)
+{
+    <div class="inv-empty">No hay artículos que requieran reposición en @sugerencias.SucursalNombre.</div>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Sucursal</span>
+                <span class="inv-stat-value" style="font-size:1.05rem">@sugerencias.SucursalNombre</span>
+                <span class="inv-stat-note">Solicitud de reposición</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Líneas en la hoja</span>
+                <span class="inv-stat-value">@gruposHoja.Sum(x => x.Lineas.Count)</span>
+                <span class="inv-stat-note">Editables y excluibles</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Proveedores</span>
+                <span class="inv-stat-value">@gruposHoja.Count</span>
+                <span class="inv-stat-note">Hojas de pedido</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="inv-stat">
+                <span class="inv-stat-label">Costo estimado</span>
+                <span class="inv-stat-value">@gruposHoja.Sum(x => x.CostoEstimado).ToString("N2")</span>
+                <span class="inv-stat-note">Generado @sugerencias.GeneradoEn.LocalDateTime.ToString("g")</span>
+            </div>
+        </div>
+    </div>
+
+    @foreach (var grupo in gruposHoja)
+    {
+        var puedeGenerarOrden = grupo.ProveedorId.HasValue && grupo.Lineas.All(x => x.FuenteId > 0);
+
+        <div class="card inv-card inv-sheet mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <div class="inv-sheet-title">@grupo.ProveedorNombre</div>
+                    <div class="inv-sheet-meta">
+                        @if (grupo.ProveedorEmail is not null)
+                        {
+                            <span>@grupo.ProveedorEmail</span>
+                        }
+                        @if (grupo.DiasEntrega.HasValue)
+                        {
+                            <span class="ms-2">Entrega @grupo.DiasEntrega d</span>
+                        }
+                    </div>
+                </div>
+                <div class="inv-sheet-actions">
+                    <span class="badge @(grupo.AlcanzaMinimoCompra ? "bg-success" : "bg-warning text-dark")">
+                        @(grupo.AlcanzaMinimoCompra ? "Alcanza mínimo" : $"Mínimo {grupo.MinimoCompra:N2}")
+                    </span>
+                    <span class="inv-sheet-cost">@grupo.CostoEstimado.ToString("N2")</span>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Copiar(grupo)">Copiar</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => DescargarCsv(grupo)">CSV</button>
+                    @if (grupo.ProveedorEmail is not null)
+                    {
+                        <a class="btn btn-sm btn-outline-secondary" href="@EmailHref(grupo)">Email</a>
+                    }
+                    <AuthorizeView Policy="@PermisosWeb.ReposicionAdministrar">
+                        <Authorized>
+                            @if (puedeGenerarOrden)
+                            {
+                                <button class="btn btn-sm btn-outline-primary" @onclick="() => GenerarOrden(grupo, false)">Generar borrador</button>
+                                <button class="btn btn-sm btn-primary" @onclick="() => GenerarOrden(grupo, true)">Generar y ordenar</button>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">Asignar fuente de compra para generar orden</span>
+                            }
+                        </Authorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0 inv-table inv-sheet-table">
+                    <thead>
+                        <tr>
+                            <th>Artículo</th>
+                            <th>Estado</th>
+                            <th>Stock</th>
+                            <th>En pedido</th>
+                            <th>Proyectado</th>
+                            <th>Umbral</th>
+                            <th>Demanda</th>
+                            <th>Cantidad</th>
+                            <th>Fuente de compra</th>
+                            <th>Costo</th>
+                            <th>Origen</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var linea in grupo.Lineas)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@linea.Original.ArticuloCodigo</strong>
+                                    <div class="small">@linea.Original.ArticuloNombre</div>
+                                    @if (linea.Original.PrincipioActivo is not null)
+                                    {
+                                        <div class="small text-muted">@linea.Original.PrincipioActivo</div>
+                                    }
+                                </td>
+                                <td><span class="badge @BadgeEstado(linea.Original.Estado)">@linea.Original.Estado</span></td>
+                                <td>@linea.Original.StockDisponible</td>
+                                <td>@linea.Original.StockEnPedido</td>
+                                <td>@linea.Original.StockProyectado</td>
+                                <td>@linea.Original.UmbralEfectivo</td>
+                                <td>
+                                    @if (linea.Original.DemandaDiaria.HasValue)
+                                    {
+                                        @linea.Original.DemandaDiaria.Value.ToString("N2")
+                                        <div class="small text-muted">@linea.Original.DiasHistorial d hist.</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">Sin historial</span>
+                                    }
+                                </td>
+                                <td>
+                                    <input type="number" min="0" class="form-control form-control-sm inv-qty-input"
+                                           @bind="linea.Cantidad" @bind:event="oninput"
+                                           @bind:after="() => OnCantidadCambiada(linea)" />
+                                </td>
+                                <td>
+                                    <select class="form-select form-select-sm inv-source-select"
+                                            @bind="linea.FuenteId" @bind:after="() => OnFuenteCambiada(linea)">
+                                        <option value="0">Sin fuente</option>
+                                        @foreach (var fuente in FuentesPara(linea.Original, linea.ProveedorSugeridoId))
+                                        {
+                                            <option value="@fuente.Id">@fuente.ProveedorNombre · @fuente.CodigoProveedor · @fuente.PrecioCompra.ToString("N2")</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>@linea.Costo.ToString("N2")</td>
+                                <td>
+                                    @if (linea.Original.CantidadTraspasoSugerida.HasValue)
+                                    {
+                                        <span class="badge bg-info text-dark" title="@linea.Original.SucursalExcedenteNombre">
+                                            Traspaso @linea.Original.CantidadTraspasoSugerida
+                                        </span>
+                                    }
+                                    else if (linea.Original.EsFuenteMasBarata)
+                                    {
+                                        <span class="badge bg-light text-dark">Mejor precio</span>
+                                    }
+                                </td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-danger" title="Dejar fuera"
+                                            @onclick="() => Excluir(linea.Original)">×</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (LineasExcluidas.Count > 0)
+    {
+        <div class="card inv-card mb-3">
+            <div class="card-header fw-semibold">Líneas dejadas fuera (@LineasExcluidas.Count)</div>
+            <div class="card-body">
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var linea in LineasExcluidas)
+                    {
+                        <span class="badge bg-light text-dark border inv-excluded">
+                            @linea.ArticuloCodigo · @linea.ArticuloNombre
+                            <button class="btn btn-link btn-sm p-0 ms-1" @onclick="() => Recuperar(linea)">Recuperar</button>
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+}
+</div>
+
+@code {
+    private List<SucursalDto> sucursales = [];
+    private List<ProveedorDto> proveedores = [];
+    private List<ArticuloProveedorDto> fuentes = [];
+    private SugerenciasReposicionDto? sugerencias;
+    private List<GrupoHoja> gruposHoja = [];
+    private readonly Dictionary<int, int> cantidades = [];
+    private readonly Dictionary<int, int> fuentesPorArticulo = [];
+    private readonly HashSet<int> excluidos = [];
+    private int sucursalId;
+    private int proveedorId;
+    private bool incluirSinProveedor = true;
+    private bool cargando;
+    private string? error;
+    private string? mensaje;
+    private string? textoCopiaManual;
+
+    private IReadOnlyList<SugerenciaReposicionDto> LineasExcluidas =>
+        sugerencias?.Grupos.SelectMany(x => x.Lineas).Where(x => excluidos.Contains(x.ArticuloId)).ToList() ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var sucursalesTask = Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true");
+            var proveedoresTask = Api.GetAsync<PagedResult<ProveedorDto>>("/api/proveedores?pageSize=500&activo=true");
+            var fuentesTask = Api.GetAsync<List<ArticuloProveedorDto>>("/api/fuentes-compra?activo=true");
+            await Task.WhenAll(sucursalesTask, proveedoresTask, fuentesTask);
+
+            sucursales = (await sucursalesTask)?.Where(x => x.Activo).ToList() ?? [];
+            proveedores = (await proveedoresTask)?.Items ?? [];
+            fuentes = await fuentesTask ?? [];
+            sucursalId = sucursales.FirstOrDefault()?.Id ?? 0;
+
+            if (sucursalId > 0)
+                await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Cargar()
+    {
+        if (sucursalId <= 0)
+        {
+            sugerencias = null;
+            gruposHoja = [];
+            return;
+        }
+
+        cargando = true;
+        error = null;
+        mensaje = null;
+        textoCopiaManual = null;
+        try
+        {
+            var query = $"?sucursalId={sucursalId}&incluirSinProveedor={incluirSinProveedor.ToString().ToLowerInvariant()}";
+            if (proveedorId > 0)
+                query += $"&proveedorId={proveedorId}";
+
+            sugerencias = await Api.GetAsync<SugerenciasReposicionDto>($"/api/reposicion/sugerencias{query}");
+            cantidades.Clear();
+            fuentesPorArticulo.Clear();
+            excluidos.Clear();
+            ReconstruirHoja();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void ReconstruirHoja()
+    {
+        gruposHoja = [];
+
+        var agrupadas = new Dictionary<int, GrupoHoja>();
+        var sinProveedor = new GrupoHoja { ProveedorNombre = "Sin proveedor" };
+
+        var lineas = sugerencias?.Grupos.SelectMany(grupo => grupo.Lineas
+            .Where(x => !excluidos.Contains(x.ArticuloId))
+            .Select(x => new { Linea = x, grupo.ProveedorId })) ?? [];
+
+        foreach (var item in lineas)
+        {
+            var linea = item.Linea;
+            var fuente = ObtenerFuente(linea, item.ProveedorId);
+            var proveedorIdLinea = fuente is { ProveedorId: > 0 }
+                ? fuente.ProveedorId
+                : linea.ProveedorId ?? item.ProveedorId;
+            var proveedor = proveedores.FirstOrDefault(x => x.Id == proveedorIdLinea);
+
+            var grupo = proveedorIdLinea.HasValue
+                ? ObtenerGrupo(agrupadas, proveedorIdLinea.Value, fuente, linea, proveedor)
+                : sinProveedor;
+
+            grupo.Lineas.Add(new LineaHoja
+            {
+                Original = linea,
+                ProveedorSugeridoId = item.ProveedorId,
+                Cantidad = cantidades.TryGetValue(linea.ArticuloId, out var cantidad) ? cantidad : linea.CantidadSugerida,
+                FuenteId = fuente?.Id ?? 0,
+                ArticuloProveedorId = fuente?.Id,
+                CodigoProveedor = fuente?.CodigoProveedor ?? linea.CodigoProveedor,
+                PrecioCompra = fuente?.PrecioCompra ?? linea.PrecioCompra,
+                UnidadesPorEmpaque = fuente?.UnidadesPorEmpaque ?? linea.UnidadesPorEmpaque,
+                DiasEntrega = fuente?.DiasEntrega ?? linea.DiasEntrega
+            });
+        }
+
+        gruposHoja = agrupadas.Values.OrderBy(x => x.ProveedorNombre).ToList();
+        if (sinProveedor.Lineas.Count > 0)
+            gruposHoja.Add(sinProveedor);
+    }
+
+    private static GrupoHoja ObtenerGrupo(
+        Dictionary<int, GrupoHoja> agrupadas,
+        int proveedorId,
+        ArticuloProveedorDto? fuente,
+        SugerenciaReposicionDto linea,
+        ProveedorDto? proveedor)
+    {
+        if (!agrupadas.TryGetValue(proveedorId, out var grupo))
+        {
+            grupo = new GrupoHoja
+            {
+                ProveedorId = proveedorId,
+                ProveedorNombre = fuente?.ProveedorNombre is { Length: > 0 } nombre
+                    ? nombre
+                    : proveedor?.Nombre ?? linea.ProveedorNombre ?? "Sin proveedor",
+                ProveedorEmail = proveedor?.Email ?? linea.ProveedorEmail,
+                DiasEntrega = fuente?.DiasEntrega ?? linea.DiasEntrega,
+                MinimoCompra = proveedor?.MinimoCompra ?? 0m
+            };
+            agrupadas[proveedorId] = grupo;
+        }
+
+        return grupo;
+    }
+
+    private ArticuloProveedorDto? ObtenerFuente(SugerenciaReposicionDto linea, int? proveedorSugeridoId)
+    {
+        var fuenteId = fuentesPorArticulo.TryGetValue(linea.ArticuloId, out var seleccionada) && seleccionada > 0
+            ? seleccionada
+            : linea.ArticuloProveedorId;
+
+        if (!fuenteId.HasValue)
+            return null;
+
+        var fuente = fuentes.FirstOrDefault(x => x.Id == fuenteId.Value);
+        if (fuente is not null)
+            return fuente;
+
+        return new ArticuloProveedorDto
+        {
+            Id = fuenteId.Value,
+            ProveedorId = linea.ProveedorId ?? proveedorSugeridoId ?? 0,
+            ProveedorNombre = linea.ProveedorNombre ?? string.Empty,
+            ArticuloId = linea.ArticuloId,
+            ArticuloCodigo = linea.ArticuloCodigo,
+            ArticuloNombre = linea.ArticuloNombre,
+            CodigoProveedor = linea.CodigoProveedor,
+            PrecioCompra = linea.PrecioCompra ?? 0m,
+            UnidadesPorEmpaque = linea.UnidadesPorEmpaque ?? 1,
+            DiasEntrega = linea.DiasEntrega,
+            CantidadMinima = linea.CantidadMinima ?? 0,
+            Activo = true
+        };
+    }
+
+    private IReadOnlyList<ArticuloProveedorDto> FuentesPara(SugerenciaReposicionDto linea, int? proveedorSugeridoId)
+    {
+        var opciones = fuentes.Where(x => x.ArticuloId == linea.ArticuloId).ToList();
+        var actual = ObtenerFuente(linea, proveedorSugeridoId);
+        if (actual is not null && opciones.All(x => x.Id != actual.Id))
+            opciones.Insert(0, actual);
+
+        return opciones;
+    }
+
+    private void OnCantidadCambiada(LineaHoja linea)
+    {
+        linea.Cantidad = Math.Max(linea.Cantidad, 0);
+        cantidades[linea.Original.ArticuloId] = linea.Cantidad;
+    }
+
+    private void OnFuenteCambiada(LineaHoja linea)
+    {
+        fuentesPorArticulo[linea.Original.ArticuloId] = linea.FuenteId;
+        ReconstruirHoja();
+    }
+
+    private void Excluir(SugerenciaReposicionDto linea)
+    {
+        excluidos.Add(linea.ArticuloId);
+        ReconstruirHoja();
+    }
+
+    private void Recuperar(SugerenciaReposicionDto linea)
+    {
+        excluidos.Remove(linea.ArticuloId);
+        ReconstruirHoja();
+    }
+
+    private async Task GenerarOrden(GrupoHoja grupo, bool marcarOrdenada)
+    {
+        error = null;
+        mensaje = null;
+        try
+        {
+            var lineas = grupo.Lineas
+                .Where(x => x.ArticuloProveedorId.HasValue && x.Cantidad > 0)
+                .Select(x => new CrearOrdenCompraLineaRequest
+                {
+                    ArticuloId = x.Original.ArticuloId,
+                    ArticuloProveedorId = x.ArticuloProveedorId!.Value,
+                    Cantidad = x.Cantidad,
+                    CostoUnitario = x.PrecioCompra ?? 0m,
+                    CodigoProveedor = x.CodigoProveedor
+                })
+                .ToList();
+
+            if (lineas.Count == 0)
+            {
+                error = "No hay líneas válidas para generar la orden.";
+                return;
+            }
+
+            var request = new CrearOrdenCompraRequest
+            {
+                ProveedorId = grupo.ProveedorId!.Value,
+                SucursalSolicitanteId = sucursalId,
+                MarcarComoOrdenada = marcarOrdenada,
+                Observacion = $"Generada desde sugerencias de reposición ({sugerencias?.SucursalNombre})",
+                Lineas = lineas
+            };
+
+            var orden = await Api.PostAsync<CrearOrdenCompraRequest, OrdenCompraDto>("/api/ordenes-compra", request);
+            await Cargar();
+            mensaje = $"Orden {orden?.Numero} creada correctamente.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Copiar(GrupoHoja grupo)
+    {
+        var contenido = ContenidoHoja(grupo);
+        try
+        {
+            await JS.InvokeVoidAsync("invCopyText", contenido);
+            textoCopiaManual = null;
+            mensaje = $"Hoja de {grupo.ProveedorNombre} copiada al portapapeles.";
+        }
+        catch
+        {
+            textoCopiaManual = contenido;
+            mensaje = null;
+        }
+    }
+
+    private async Task DescargarCsv(GrupoHoja grupo)
+    {
+        try
+        {
+            var nombre = $"hoja-pedido-{grupo.ProveedorNombre}-{DateTime.Now:yyyyMMdd}.csv";
+            await JS.InvokeVoidAsync("invDownloadCsv", nombre, ContenidoCsv(grupo));
+            mensaje = $"CSV de {grupo.ProveedorNombre} descargado.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Imprimir()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("invPrint");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private string EmailHref(GrupoHoja grupo)
+    {
+        var asunto = $"Solicitud de reposición - {grupo.ProveedorNombre}";
+        return $"mailto:{Uri.EscapeDataString(grupo.ProveedorEmail ?? string.Empty)}"
+            + $"?subject={Uri.EscapeDataString(asunto)}"
+            + $"&body={Uri.EscapeDataString(ContenidoHoja(grupo))}";
+    }
+
+    private static string ContenidoHoja(GrupoHoja grupo)
+    {
+        var lineas = new List<string>
+        {
+            $"Solicitud de reposición - {grupo.ProveedorNombre}",
+            string.Join('\t', new[] { "Artículo", "Nombre", "Cantidad", "Fuente", "Precio", "Costo" })
+        };
+
+        lineas.AddRange(grupo.Lineas.Select(x => string.Join('\t', new[]
+        {
+            x.Original.ArticuloCodigo,
+            x.Original.ArticuloNombre,
+            x.Cantidad.ToString(),
+            x.CodigoProveedor ?? string.Empty,
+            (x.PrecioCompra ?? 0m).ToString("N2"),
+            x.Costo.ToString("N2")
+        })));
+
+        lineas.Add($"Total: {grupo.CostoEstimado:N2}");
+        return string.Join(Environment.NewLine, lineas);
+    }
+
+    private static string ContenidoCsv(GrupoHoja grupo)
+    {
+        var filas = new List<string>
+        {
+            "Articulo,Nombre,Cantidad,CodigoProveedor,PrecioUnitario,Costo"
+        };
+
+        filas.AddRange(grupo.Lineas.Select(x => string.Join(',', new[]
+        {
+            EscaparCsv(x.Original.ArticuloCodigo),
+            EscaparCsv(x.Original.ArticuloNombre),
+            x.Cantidad.ToString(),
+            EscaparCsv(x.CodigoProveedor ?? string.Empty),
+            (x.PrecioCompra ?? 0m).ToString("F2"),
+            x.Costo.ToString("F2")
+        })));
+
+        return string.Join(Environment.NewLine, filas);
+    }
+
+    private static string EscaparCsv(string valor) => $"\"{valor.Replace("\"", "\"\"")}\"";
+
+    private static string BadgeEstado(string estado) => estado switch
+    {
+        "Agotado" => "bg-danger",
+        "Bajo" => "bg-warning text-dark",
+        "EnPedido" => "bg-info text-dark",
+        _ => "bg-success"
+    };
+
+    private sealed class GrupoHoja
+    {
+        public int? ProveedorId { get; init; }
+        public string ProveedorNombre { get; init; } = string.Empty;
+        public string? ProveedorEmail { get; init; }
+        public int? DiasEntrega { get; init; }
+        public decimal MinimoCompra { get; init; }
+        public List<LineaHoja> Lineas { get; } = [];
+        public decimal CostoEstimado => Lineas.Sum(x => x.Costo);
+        public bool AlcanzaMinimoCompra => MinimoCompra <= 0 || CostoEstimado >= MinimoCompra;
+    }
+
+    private sealed class LineaHoja
+    {
+        public SugerenciaReposicionDto Original { get; init; } = null!;
+        public int? ProveedorSugeridoId { get; init; }
+        public int Cantidad { get; set; }
+        public int FuenteId { get; set; }
+        public int? ArticuloProveedorId { get; set; }
+        public string? CodigoProveedor { get; set; }
+        public decimal? PrecioCompra { get; set; }
+        public int? UnidadesPorEmpaque { get; set; }
+        public int? DiasEntrega { get; set; }
+        public decimal Costo => Cantidad * (PrecioCompra ?? 0m);
+    }
+}

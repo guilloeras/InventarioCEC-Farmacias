@@ -1,0 +1,191 @@
+@page "/inventario"
+@attribute [Authorize]
+@inject IApiClient Api
+
+<PageTitle>Stock</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Stock por lote</h1>
+    <div>
+        <a class="btn btn-outline-primary" href="/inventario/entradas">Entradas</a>
+        <a class="btn btn-outline-primary ms-1" href="/inventario/traspasos">Traspasos</a>
+        <a class="btn btn-outline-primary ms-1" href="/inventario/mermas">Mermas</a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label">Sucursal</label>
+                <select class="form-select" @bind="sucursalId">
+                    <option value="0">Todas</option>
+                    @foreach (var s in sucursales)
+                    {
+                        <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Artículo</label>
+                <select class="form-select" @bind="articuloId">
+                    <option value="0">Todos</option>
+                    @foreach (var a in articulos)
+                    {
+                        <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Buscar</label>
+                <input class="form-control" @bind="buscar" placeholder="Código, nombre o lote" />
+            </div>
+            <div class="col-md-1">
+                <button class="btn btn-primary w-100" @onclick="Cargar" disabled="@cargando">Ver</button>
+            </div>
+            <div class="col-md-3">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" @bind="soloConStock" id="soloStock" />
+                    <label class="form-check-label" for="soloStock">Solo con stock</label>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+else if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+else if (resultado is null || resultado.Items.Count == 0)
+{
+    <div class="alert alert-info">No hay stock para los filtros seleccionados.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover table-sm align-middle inv-table">
+            <thead>
+                <tr>
+                    <SortableTh Text="Sucursal" Column="sucursal" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Artículo" Column="articulo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Lote" Column="lote" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Vence" Column="vence" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Estado" Column="estado" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Físico" Column="fisico" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Reservado" Column="reservado" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Disponible" Column="disponible" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Costo unit." Column="costo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Valor" Column="valor" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var s in resultado.Items)
+            {
+                <tr>
+                    <td>@s.SucursalCodigo</td>
+                    <td>@s.ArticuloCodigo - @s.ArticuloNombre</td>
+                    <td>@s.CodigoLote</td>
+                    <td>@s.FechaVencimiento</td>
+                    <td>
+                        <span class="badge @(EstadoVencimiento(s.FechaVencimiento) switch { "Vencido" => "bg-danger", "Por vencer" => "bg-warning text-dark", _ => "bg-success" })">
+                            @EstadoVencimiento(s.FechaVencimiento)
+                        </span>
+                    </td>
+                    <td class="text-end">@s.StockFisico</td>
+                    <td class="text-end">@s.StockReservado</td>
+                    <td class="text-end">@s.StockDisponible</td>
+                    <td class="text-end">@s.CostoUnitario.ToString("N2")</td>
+                    <td class="text-end">@s.ValorCosto.ToString("N2")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <Paginator Page="resultado.Page" PageSize="resultado.PageSize" TotalItems="resultado.TotalItems" OnPageChanged="IrPagina" />
+}
+
+@code {
+    private List<SucursalDto> sucursales = [];
+    private List<ArticuloDto> articulos = [];
+    private PagedResult<StockLoteDto>? resultado;
+    private int sucursalId;
+    private int articuloId;
+    private string? buscar;
+    private bool soloConStock = true;
+    private bool cargando;
+    private string? error;
+    private string orden = "articulo";
+    private bool desc;
+    private int pagina = 1;
+    private const int TamanoPagina = 50;
+
+    private async Task Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+
+        await Cargar(1);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales = await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? [];
+            var paged = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos = paged?.Items ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        await Cargar();
+    }
+
+    private Task Cargar() => Cargar(1);
+
+    private async Task Cargar(int nuevaPagina)
+    {
+        cargando = true;
+        error = null;
+        pagina = Math.Max(1, nuevaPagina);
+        try
+        {
+            var query = $"/api/inventario/stock?soloConStock={soloConStock}&page={pagina}&pageSize={TamanoPagina}&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
+            if (sucursalId > 0) query += $"&sucursalId={sucursalId}";
+            if (articuloId > 0) query += $"&articuloId={articuloId}";
+            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar)}";
+
+            resultado = await Api.GetAsync<PagedResult<StockLoteDto>>(query);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private Task IrPagina(int nuevaPagina) => Cargar(nuevaPagina);
+
+    private static string EstadoVencimiento(DateOnly fecha)
+    {
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+        if (fecha < hoy) return "Vencido";
+        if (fecha <= hoy.AddDays(30)) return "Por vencer";
+        return "Vigente";
+    }
+}

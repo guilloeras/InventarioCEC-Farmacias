@@ -1,0 +1,294 @@
+@page "/admin/sucursales"
+@attribute [Authorize(Policy = PermisosWeb.SucursalesAdministrar)]
+@inject IApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Sucursales</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Sucursales</h1>
+    <button class="btn btn-primary" @onclick="Nuevo">Nueva sucursal</button>
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (mostrarFormulario)
+{
+    <div class="card mb-4">
+        <div class="card-header">@(editando ? "Editar sucursal" : "Nueva sucursal")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Código</label>
+                    <input class="form-control" @bind="form.Codigo" maxlength="30" />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Nombre</label>
+                    <input class="form-control" @bind="form.Nombre" maxlength="150" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Tipo</label>
+                    <select class="form-select" @bind="form.Tipo">
+                        @foreach (var tipo in Tipos)
+                        {
+                            <option value="@tipo">@tipo</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label">Dirección</label>
+                    <input class="form-control" @bind="form.Direccion" maxlength="250" />
+                </div>
+                @if (editando)
+                {
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" @bind="form.Activo" id="activoSucursal" />
+                            <label class="form-check-label" for="activoSucursal">Activa</label>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</button>
+                <button class="btn btn-secondary ms-2" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+else if (sucursales is null)
+{
+    <p>Sin datos.</p>
+}
+else
+{
+    <div class="inv-tools">
+        <div class="inv-search">
+            <i class="bi bi-search"></i>
+            <input class="form-control form-control-sm" @bind="buscar" @bind:event="oninput"
+                   placeholder="Buscar por código, nombre o dirección" aria-label="Buscar sucursales" />
+        </div>
+    </div>
+    <table class="table table-hover align-middle inv-table">
+        <thead>
+            <tr>
+                <SortableTh Text="Código" Column="codigo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Nombre" Column="nombre" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Tipo" Column="tipo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Dirección" Column="direccion" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Activa" Column="activa" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var s in Filas)
+            {
+                <tr>
+                    <td>@s.Codigo</td>
+                    <td>@s.Nombre</td>
+                    <td>@s.Tipo</td>
+                    <td>@s.Direccion</td>
+                    <td>@(s.Activo ? "Sí" : "No")</td>
+                    <td class="text-end">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(s)">Editar</button>
+                        @if (s.Activo)
+                        {
+                            <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => Desactivar(s)">Desactivar</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private static readonly string[] Tipos =
+    [
+        "BodegaCentral",
+        "FarmaciaComercial",
+        "HospitalBasico",
+        "CentroEspecialidades"
+    ];
+
+    private List<SucursalDto>? sucursales;
+    private SucursalForm form = new();
+    private bool cargando;
+    private bool guardando;
+    private bool mostrarFormulario;
+    private bool editando;
+    private int? editId;
+    private string? error;
+    private string? mensaje;
+    private string? buscar;
+    private string orden = "nombre";
+    private bool desc;
+    private IEnumerable<SucursalDto> Filas
+    {
+        get
+        {
+            var items = sucursales?.AsEnumerable() ?? [];
+            if (!string.IsNullOrWhiteSpace(buscar))
+            {
+                var termino = buscar.Trim();
+                items = items.Where(x =>
+                    x.Codigo.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                    || x.Nombre.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                    || (x.Direccion?.Contains(termino, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
+
+            return (orden, desc) switch
+            {
+                ("codigo", false) => items.OrderBy(x => x.Codigo),
+                ("codigo", true) => items.OrderByDescending(x => x.Codigo),
+                ("tipo", false) => items.OrderBy(x => x.Tipo),
+                ("tipo", true) => items.OrderByDescending(x => x.Tipo),
+                ("direccion", false) => items.OrderBy(x => x.Direccion),
+                ("direccion", true) => items.OrderByDescending(x => x.Direccion),
+                ("activa", false) => items.OrderBy(x => x.Activo),
+                ("activa", true) => items.OrderByDescending(x => x.Activo),
+                ("nombre", true) => items.OrderByDescending(x => x.Nombre),
+                _ => items.OrderBy(x => x.Nombre)
+            };
+        }
+    }
+
+    protected override Task OnInitializedAsync() => Cargar();
+
+    private async Task Cargar()
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            sucursales = await Api.GetAsync<List<SucursalDto>>("/api/sucursales");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+    }
+
+    private void Nuevo()
+    {
+        form = new SucursalForm();
+        editando = false;
+        editId = null;
+        mostrarFormulario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Editar(SucursalDto s)
+    {
+        form = new SucursalForm
+        {
+            Codigo = s.Codigo,
+            Nombre = s.Nombre,
+            Tipo = s.Tipo,
+            Direccion = s.Direccion,
+            Activo = s.Activo
+        };
+        editando = true;
+        editId = s.Id;
+        mostrarFormulario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Cancelar()
+    {
+        mostrarFormulario = false;
+        error = null;
+    }
+
+    private async Task Guardar()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Codigo) || string.IsNullOrWhiteSpace(form.Nombre))
+                throw new InvalidOperationException("El código y el nombre son obligatorios.");
+
+            if (editando && editId.HasValue)
+            {
+                await Api.PutAsync<SucursalForm, SucursalDto>($"/api/sucursales/{editId.Value}", form);
+                mensaje = "Sucursal actualizada.";
+            }
+            else
+            {
+                await Api.PostAsync<SucursalForm, SucursalDto>("/api/sucursales", form);
+                mensaje = "Sucursal creada.";
+            }
+
+            mostrarFormulario = false;
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task Desactivar(SucursalDto s)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"¿Desactivar la sucursal {s.Codigo}?"))
+            return;
+
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/sucursales/{s.Id}");
+            mensaje = "Sucursal desactivada.";
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public class SucursalForm
+    {
+        public string Codigo { get; set; } = string.Empty;
+        public string Nombre { get; set; } = string.Empty;
+        public string Tipo { get; set; } = "FarmaciaComercial";
+        public string? Direccion { get; set; }
+        public bool Activo { get; set; } = true;
+    }
+}

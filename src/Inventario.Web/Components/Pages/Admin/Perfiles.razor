@@ -1,0 +1,438 @@
+@page "/admin/perfiles"
+@attribute [Authorize(Policy = PermisosWeb.PerfilesAdministrar)]
+@inject IApiClient Api
+
+<PageTitle>Perfiles y permisos</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Perfiles y permisos</h1>
+        <p class="text-muted mb-0">Catálogo configurable de perfiles, permisos granulares y asignación múltiple.</p>
+    </div>
+    <button class="btn btn-primary" @onclick="Nuevo">Nuevo perfil</button>
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (mostrarFormulario)
+{
+    <div class="card mb-4">
+        <div class="card-header">@(editando ? "Editar perfil" : "Nuevo perfil")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Código</label>
+                    <input class="form-control" @bind="form.Codigo" maxlength="50" disabled="@editando" />
+                    <div class="form-text">Identificador estable usado en el token.</div>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Nombre</label>
+                    <input class="form-control" @bind="form.Nombre" maxlength="120" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Descripción</label>
+                    <input class="form-control" @bind="form.Descripcion" maxlength="300" />
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="form.Activo" id="perfilActivo" />
+                        <label class="form-check-label" for="perfilActivo">Activo</label>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="form.EsAdministrador" id="perfilAdmin" />
+                        <label class="form-check-label" for="perfilAdmin">Perfil administrador</label>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+            <h2 class="h6">Permisos</h2>
+            @foreach (var grupo in permisos.GroupBy(x => x.Modulo).OrderBy(g => g.Key))
+            {
+                <div class="mb-3">
+                    <div class="fw-semibold mb-1">@grupo.Key</div>
+                    <div class="d-flex flex-wrap gap-3">
+                        @foreach (var permiso in grupo.OrderBy(x => x.Nombre))
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="@($"permiso-{permiso.Id}")"
+                                       checked="@form.PermisoIds.Contains(permiso.Id)"
+                                       @onchange="e => AlternarPermiso(permiso.Id, e.Value is bool b && b)" />
+                                <label class="form-check-label" for="@($"permiso-{permiso.Id}")">@permiso.Nombre</label>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</button>
+                <button class="btn btn-secondary ms-2" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card mb-4">
+    <div class="card-header">Asignar perfiles a un usuario</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Usuario</label>
+                <select class="form-select" value="@usuarioAsignarId?.ToString()"
+                        @onchange="e => AlCambiarUsuario(e.Value?.ToString())">
+                    <option value="">Seleccione...</option>
+                    @foreach (var usuario in usuarios)
+                    {
+                        <option value="@usuario.Id">@usuario.NombreUsuario - @usuario.NombreCompleto</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Perfil principal</label>
+                <select class="form-select" @bind="perfilPrincipal">
+                    <option value="">Seleccione...</option>
+                    @foreach (var perfil in perfiles.Where(x => x.Activo))
+                    {
+                        <option value="@perfil.Codigo">@perfil.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-12">
+                <label class="form-label">Perfiles adicionales</label>
+                <div class="d-flex flex-wrap gap-3">
+                    @foreach (var perfil in perfiles.Where(x => x.Activo && x.Codigo != perfilPrincipal))
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="@($"asignar-{perfil.Id}")"
+                                   checked="@perfilesAdicionales.Contains(perfil.Codigo)"
+                                   @onchange="e => AlternarAsignado(perfil.Codigo, e.Value is bool b && b)" />
+                            <label class="form-check-label" for="@($"asignar-{perfil.Id}")">@perfil.Nombre</label>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="mt-3">
+            <button class="btn btn-outline-primary" @onclick="GuardarAsignacion" disabled="@(guardando || usuarioAsignarId is null || string.IsNullOrWhiteSpace(perfilPrincipal))">
+                Guardar asignación
+            </button>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Perfiles configurados</div>
+    <div class="card-body">
+        @if (cargando)
+        {
+            <p>Cargando...</p>
+        }
+        else if (perfiles.Count == 0)
+        {
+            <p>Sin datos.</p>
+        }
+        else
+        {
+            <div class="inv-tools">
+                <div class="inv-search">
+                    <i class="bi bi-search"></i>
+                    <input class="form-control form-control-sm" @bind="buscar" @bind:event="oninput"
+                           placeholder="Buscar perfil por código o nombre" aria-label="Buscar perfiles" />
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle inv-table">
+                    <thead>
+                        <tr>
+                            <SortableTh Text="Código" Column="codigo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Nombre" Column="nombre" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Administrador" Column="admin" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Permisos" Column="permisos" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Activo" Column="activo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var perfil in Filas)
+                        {
+                            <tr>
+                                <td><code>@perfil.Codigo</code></td>
+                                <td>@perfil.Nombre</td>
+                                <td>@(perfil.EsAdministrador ? "Sí" : "No")</td>
+                                <td>@perfil.PermisoIds.Count</td>
+                                <td>@(perfil.Activo ? "Sí" : "No")</td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(perfil)">Editar</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<PerfilDto> perfiles = [];
+    private List<PermisoDto> permisos = [];
+    private List<UsuarioDto> usuarios = [];
+    private PerfilForm form = new();
+    private int? editId;
+    private int? usuarioAsignarId;
+    private string perfilPrincipal = string.Empty;
+    private List<string> perfilesAdicionales = [];
+    private bool cargando = true;
+    private bool guardando;
+    private bool mostrarFormulario;
+    private bool editando;
+    private string? error;
+    private string? mensaje;
+    private string? buscar;
+    private string orden = "nombre";
+    private bool desc;
+    private IEnumerable<PerfilDto> Filas
+    {
+        get
+        {
+            var items = perfiles.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(buscar))
+            {
+                var termino = buscar.Trim();
+                items = items.Where(x =>
+                    x.Codigo.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                    || x.Nombre.Contains(termino, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return (orden, desc) switch
+            {
+                ("codigo", false) => items.OrderBy(x => x.Codigo),
+                ("codigo", true) => items.OrderByDescending(x => x.Codigo),
+                ("admin", false) => items.OrderBy(x => x.EsAdministrador),
+                ("admin", true) => items.OrderByDescending(x => x.EsAdministrador),
+                ("permisos", false) => items.OrderBy(x => x.PermisoIds.Count),
+                ("permisos", true) => items.OrderByDescending(x => x.PermisoIds.Count),
+                ("activo", false) => items.OrderBy(x => x.Activo),
+                ("activo", true) => items.OrderByDescending(x => x.Activo),
+                ("nombre", true) => items.OrderByDescending(x => x.Nombre),
+                _ => items.OrderBy(x => x.Nombre)
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            perfiles = await Api.GetAsync<List<PerfilDto>>("/api/perfiles") ?? [];
+            permisos = await Api.GetAsync<List<PermisoDto>>("/api/perfiles/permisos") ?? [];
+            usuarios = (await Api.GetAsync<PagedResult<UsuarioDto>>("/api/usuarios?pageSize=200"))?.Items.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+    }
+
+    private void Nuevo()
+    {
+        form = new PerfilForm();
+        editando = false;
+        editId = null;
+        mostrarFormulario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private async Task Editar(PerfilDto perfil)
+    {
+        var detalle = await Api.GetAsync<PerfilConPermisosDto>($"/api/perfiles/{perfil.Id}");
+        form = new PerfilForm
+        {
+            Codigo = perfil.Codigo,
+            Nombre = perfil.Nombre,
+            Descripcion = perfil.Descripcion ?? string.Empty,
+            Activo = perfil.Activo,
+            EsAdministrador = perfil.EsAdministrador,
+            PermisoIds = detalle?.Permisos.Select(x => x.Id).ToList() ?? perfil.PermisoIds.ToList()
+        };
+        editando = true;
+        editId = perfil.Id;
+        mostrarFormulario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Cancelar()
+    {
+        mostrarFormulario = false;
+        error = null;
+    }
+
+    private void AlternarPermiso(int id, bool seleccionado)
+    {
+        if (seleccionado && !form.PermisoIds.Contains(id))
+        {
+            form.PermisoIds.Add(id);
+        }
+        else if (!seleccionado)
+        {
+            form.PermisoIds.Remove(id);
+        }
+    }
+
+    private void AlternarAsignado(string codigo, bool seleccionado)
+    {
+        if (seleccionado && !perfilesAdicionales.Contains(codigo))
+        {
+            perfilesAdicionales.Add(codigo);
+        }
+        else if (!seleccionado)
+        {
+            perfilesAdicionales.Remove(codigo);
+        }
+    }
+
+    private void AlCambiarUsuario(string? valor)
+    {
+        usuarioAsignarId = int.TryParse(valor, out var id) ? id : null;
+        perfilesAdicionales = [];
+        perfilPrincipal = string.Empty;
+
+        var usuario = usuarios.FirstOrDefault(x => x.Id == usuarioAsignarId);
+        if (usuario is null)
+        {
+            return;
+        }
+
+        perfilPrincipal = usuario.Rol;
+        perfilesAdicionales = usuario.Perfiles.Where(x => x != usuario.Rol).ToList();
+    }
+
+    private async Task Guardar()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Nombre))
+            {
+                throw new InvalidOperationException("El nombre del perfil es obligatorio.");
+            }
+
+            if (editando && editId.HasValue)
+            {
+                await Api.PutAsync<ActualizarPerfilRequest, PerfilDto>($"/api/perfiles/{editId.Value}", new ActualizarPerfilRequest
+                {
+                    Nombre = form.Nombre,
+                    Descripcion = form.Descripcion,
+                    Activo = form.Activo,
+                    EsAdministrador = form.EsAdministrador,
+                    PermisoIds = form.PermisoIds
+                });
+                mensaje = "Perfil actualizado. Las sesiones afectadas fueron revocadas.";
+            }
+            else
+            {
+                await Api.PostAsync<CrearPerfilRequest, PerfilDto>("/api/perfiles", new CrearPerfilRequest
+                {
+                    Codigo = form.Codigo,
+                    Nombre = form.Nombre,
+                    Descripcion = form.Descripcion,
+                    Activo = form.Activo,
+                    EsAdministrador = form.EsAdministrador,
+                    PermisoIds = form.PermisoIds
+                });
+                mensaje = "Perfil creado.";
+            }
+
+            mostrarFormulario = false;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task GuardarAsignacion()
+    {
+        if (usuarioAsignarId is null || string.IsNullOrWhiteSpace(perfilPrincipal))
+        {
+            return;
+        }
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.PostAsync<AsignarPerfilesRequest, UsuarioDto>(
+                $"/api/perfiles/{usuarioAsignarId.Value}/asignar",
+                new AsignarPerfilesRequest
+                {
+                    PerfilPrincipal = perfilPrincipal,
+                    PerfilesAdicionales = perfilesAdicionales
+                });
+
+            mensaje = "Perfiles asignados. El usuario debe iniciar sesión nuevamente.";
+            await CargarAsync();
+            AlCambiarUsuario(usuarioAsignarId.Value.ToString());
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private sealed class PerfilForm
+    {
+        public string Codigo { get; set; } = string.Empty;
+        public string Nombre { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+        public bool Activo { get; set; } = true;
+        public bool EsAdministrador { get; set; }
+        public List<int> PermisoIds { get; set; } = [];
+    }
+}

@@ -1,0 +1,201 @@
+﻿@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject IAparienciaService Apariencia
+
+<div class="top-row px-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand @(string.IsNullOrWhiteSpace(Apariencia.Actual.LogoUrl) ? "sin-logo" : "con-logo")" href="">
+            @if (!string.IsNullOrWhiteSpace(Apariencia.Actual.LogoUrl))
+            {
+                <img src="@Apariencia.Actual.LogoUrl" alt="" class="brand-logo" />
+            }
+            <span class="brand-text">@Apariencia.Actual.NombreAplicacion</span>
+        </a>
+        <TemaToggle Clase="btn btn-sm btn-tema" />
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler')?.click()">
+    <nav class="nav flex-column">
+        <AuthorizeView>
+            <Authorized>
+                <div class="nav-item px-3">
+                    <span class="nav-link nav-user">Bienvenido, @context.User.Identity?.Name</span>
+                </div>
+                <div class="nav-item px-3">
+                    <span class="nav-link nav-role">Rol: @context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value</span>
+                </div>
+                <div class="nav-item px-3">
+                    <button class="btn btn-link nav-link" @onclick="Logout">Cerrar sesión</button>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                        <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Dashboard
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="inventario">
+                        <span class="bi bi-box-seam-fill-nav-menu" aria-hidden="true"></span> Stock
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="inventario/kardex">
+                        <span class="bi bi-journal-text-nav-menu" aria-hidden="true"></span> Kardex
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="reportes">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Reportes
+                    </NavLink>
+                </div>
+                <AuthorizeView Policy="@PermisosWeb.OperacionInventario">
+                    <Authorized Context="ctxVentas">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="ventas">
+                                <span class="bi bi-cash-coin-nav-menu" aria-hidden="true"></span> Ventas
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.InventarioAdministrar">
+                    <Authorized Context="bodegaCtx">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="inventario/entradas">
+                                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Entradas
+                            </NavLink>
+                        </div>
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="inventario/traspasos">
+                                <span class="bi bi-arrow-left-right-nav-menu" aria-hidden="true"></span> Traspasos
+                            </NavLink>
+                        </div>
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="inventario/motivos-merma">
+                                <span class="bi bi-tag-nav-menu" aria-hidden="true"></span> Motivos de merma
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="inventario/mermas">
+                        <span class="bi bi-trash-fill-nav-menu" aria-hidden="true"></span> Mermas
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3 mt-3">
+                    <span class="nav-link nav-section">Reposición</span>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="reposicion/sugerencias">
+                        <span class="bi bi-cart-check-nav-menu" aria-hidden="true"></span> Sugerencias
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="reposicion/ordenes">
+                        <span class="bi bi-truck-nav-menu" aria-hidden="true"></span> Órdenes de compra
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="reposicion/proveedores">
+                        <span class="bi bi-people-nav-menu" aria-hidden="true"></span> Proveedores
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="reposicion/fuentes">
+                        <span class="bi bi-link-nav-menu" aria-hidden="true"></span> Fuentes de compra
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="reposicion/configuracion">
+                        <span class="bi bi-sliders-nav-menu" aria-hidden="true"></span> Configuración
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3 mt-3">
+                    <span class="nav-link nav-section">Administración</span>
+                </div>
+                <AuthorizeView Policy="@PermisosWeb.OperacionInventario">
+                    <Authorized Context="ctxArticulos">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/articulos">
+                                <span class="bi bi-capsule-nav-menu" aria-hidden="true"></span> Artículos
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.OperacionInventario">
+                    <Authorized Context="ctxPrecios">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/precios">
+                                <span class="bi bi-tag-fill-nav-menu" aria-hidden="true"></span> Precios
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.OperacionInventario">
+                    <Authorized Context="ctxConvenios">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/convenios">
+                                <span class="bi bi-file-earmark-medical-fill-nav-menu" aria-hidden="true"></span> Convenios
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.SucursalesAdministrar">
+                    <Authorized Context="ctxSucursales">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/sucursales">
+                                <span class="bi bi-building-fill-nav-menu" aria-hidden="true"></span> Sucursales
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.UsuariosAdministrar">
+                    <Authorized Context="ctxUsuarios">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/usuarios">
+                                <span class="bi bi-people-fill-nav-menu" aria-hidden="true"></span> Usuarios
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.PerfilesAdministrar">
+                    <Authorized Context="ctxPerfiles">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/perfiles">
+                                <span class="bi bi-shield-lock-nav-menu" aria-hidden="true"></span> Perfiles y permisos
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermisosWeb.AparienciaAdministrar">
+                    <Authorized Context="ctxApariencia">
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="admin/apariencia">
+                                <span class="bi bi-palette-nav-menu" aria-hidden="true"></span> Apariencia
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+            </Authorized>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="login">Iniciar sesión</NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await Apariencia.CargarAsync();
+    }
+
+    private async Task Logout()
+    {
+        await JS.InvokeVoidAsync("inventarioAuth.logout", "/auth/logout");
+        Navigation.NavigateTo("/login", true);
+    }
+}

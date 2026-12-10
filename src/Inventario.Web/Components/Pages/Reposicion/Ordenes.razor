@@ -1,0 +1,852 @@
+@page "/reposicion/ordenes"
+@attribute [Authorize]
+@inject IApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Órdenes de compra</PageTitle>
+
+<div class="reposicion-page">
+<div class="page-head">
+    <div>
+        <h1>Órdenes de compra</h1>
+        <p class="page-subtitle">Pedidos a proveedores. La recepción se realiza siempre en Bodega Central.</p>
+    </div>
+    <AuthorizeView Policy="@PermisosWeb.OrdenesCompraAdministrar">
+        <Authorized>
+            <button class="btn btn-primary" @onclick="NuevaOrden">Nueva orden</button>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (mostrarFormularioCrear)
+{
+    <div class="card inv-card accent-primary mb-4">
+        <div class="card-header fw-semibold">Nueva orden de compra</div>
+        <div class="card-body">
+            <div class="row g-3 mb-3 inv-toolbar">
+                <div class="col-md-4">
+                    <label class="form-label">Proveedor</label>
+                    <select class="form-select" @bind="formCrear.ProveedorId" @bind:after="OnProveedorCambiado">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var p in proveedores)
+                        {
+                            <option value="@p.Id">@p.Codigo - @p.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Sucursal solicitante</label>
+                    <select class="form-select" @bind="formCrear.SucursalSolicitanteId">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var s in sucursales)
+                        {
+                            <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="formCrear.MarcarComoOrdenada" id="crear-ordenada" />
+                        <label class="form-check-label" for="crear-ordenada">Marcar como ordenada al crear</label>
+                    </div>
+                </div>
+                <div class="col-md-12">
+                    <label class="form-label">Observación</label>
+                    <input class="form-control" @bind="formCrear.Observacion" maxlength="500" />
+                </div>
+            </div>
+
+            <h6>Líneas</h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle inv-table">
+                    <thead>
+                        <tr>
+                            <th style="min-width: 240px">Artículo</th>
+                            <th style="min-width: 220px">Fuente de compra</th>
+                            <th>Cód. proveedor</th>
+                            <th>Cantidad</th>
+                            <th>Costo unitario</th>
+                            <th>Subtotal</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var linea in formCrear.Lineas)
+                        {
+                            <tr>
+                                <td>
+                                    <select class="form-select form-select-sm" @bind="linea.ArticuloId" @bind:after="() => OnArticuloLineaCambiada(linea)">
+                                        <option value="0">Seleccione...</option>
+                                        @foreach (var a in articulos)
+                                        {
+                                            <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <select class="form-select form-select-sm" @bind="linea.ArticuloProveedorId" @bind:after="() => OnFuenteLineaCambiada(linea)">
+                                        <option value="0">Seleccione...</option>
+                                        @foreach (var f in FuentesDe(formCrear.ProveedorId, linea.ArticuloId))
+                                        {
+                                            <option value="@f.Id">@f.ProveedorNombre - @f.PrecioCompra.ToString("N2")</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td><input class="form-control form-control-sm" @bind="linea.CodigoProveedor" maxlength="60" /></td>
+                                <td><input type="number" class="form-control form-control-sm" @bind="linea.Cantidad" /></td>
+                                <td><input type="number" step="0.0001" class="form-control form-control-sm" @bind="linea.CostoUnitario" /></td>
+                                <td class="text-end">@((linea.Cantidad * linea.CostoUnitario).ToString("N2"))</td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => formCrear.Lineas.Remove(linea)" disabled="@(formCrear.Lineas.Count == 1)">×</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="5" class="text-end fw-semibold">Total estimado</td>
+                            <td class="text-end fw-semibold">@formCrear.Lineas.Sum(x => x.Cantidad * x.CostoUnitario).ToString("N2")</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <button class="btn btn-sm btn-outline-primary" @onclick="AgregarLinea">+ Agregar línea</button>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="GuardarOrden" disabled="@guardando">@(guardando ? "Guardando..." : "Crear orden")</button>
+                <button class="btn btn-secondary ms-2" @onclick="() => mostrarFormularioCrear = false" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (seleccionada is not null)
+{
+    <div class="card inv-card accent-primary mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <span class="inv-sheet-title">@seleccionada.Numero</span>
+                <span class="badge @BadgeEstado(seleccionada.Estado) ms-2">@seleccionada.Estado</span>
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => seleccionada = null">Cerrar detalle</button>
+        </div>
+        <div class="card-body">
+            <div class="inv-kv">
+                <div><span class="inv-kv-label">Proveedor</span><span class="inv-kv-value">@seleccionada.ProveedorNombre</span></div>
+                <div><span class="inv-kv-label">Solicitante</span><span class="inv-kv-value">@seleccionada.SucursalSolicitanteNombre</span></div>
+                <div><span class="inv-kv-label">Recepción</span><span class="inv-kv-value">@seleccionada.SucursalRecepcionNombre</span></div>
+                <div><span class="inv-kv-label">Costo estimado</span><span class="inv-kv-value">@seleccionada.CostoEstimado.ToString("N2")</span></div>
+                <div><span class="inv-kv-label">Creada</span><span class="inv-kv-value">@seleccionada.FechaCreacion.LocalDateTime.ToString("g")</span></div>
+                <div><span class="inv-kv-label">Ordenada</span><span class="inv-kv-value">@(seleccionada.FechaOrden?.LocalDateTime.ToString("g") ?? "-")</span></div>
+                <div><span class="inv-kv-label">Fecha esperada</span><span class="inv-kv-value">@(seleccionada.FechaEsperada?.ToString("d") ?? "-")</span></div>
+                <div><span class="inv-kv-label">Recibida</span><span class="inv-kv-value">@(seleccionada.FechaRecepcion?.LocalDateTime.ToString("g") ?? "-")</span></div>
+                @if (seleccionada.Observacion is not null)
+                {
+                    <div class="w-100"><span class="inv-kv-label">Observación</span><span class="inv-kv-value">@seleccionada.Observacion</span></div>
+                }
+            </div>
+
+            <h6>Líneas</h6>
+            <div class="table-responsive mb-3">
+                <table class="table table-sm table-hover inv-table">
+                    <thead>
+                        <tr>
+                            <th>Artículo</th>
+                            <th>Cód. proveedor</th>
+                            <th>Solicitada</th>
+                            <th>Recibida</th>
+                            <th>Pendiente</th>
+                            <th>Costo</th>
+                            <th>Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var l in seleccionada.Lineas)
+                        {
+                            <tr class="@(l.Activa ? string.Empty : "text-muted")">
+                                <td><strong>@l.ArticuloCodigo</strong> @l.ArticuloNombre</td>
+                                <td>@l.CodigoProveedor</td>
+                                <td>@l.CantidadSolicitada @l.UnidadMedida</td>
+                                <td>@l.CantidadRecibida</td>
+                                <td>@l.CantidadPendiente</td>
+                                <td>@l.CostoUnitario.ToString("N2")</td>
+                                <td>@l.Subtotal.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (seleccionada.Recepciones.Count > 0)
+            {
+                <h6>Recepciones</h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm">
+                        <thead>
+                            <tr><th>Fecha</th><th>Documento</th><th>Lotes recibidos</th><th>Referencia kardex</th><th>Total</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in seleccionada.Recepciones)
+                            {
+                                <tr>
+                                    <td>@r.FechaRecepcion.LocalDateTime.ToString("g")</td>
+                                    <td>@r.Documento</td>
+                                    <td>
+                                        @if (r.Detalles.Count == 0)
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="inv-lot-list">
+                                                @foreach (var d in r.Detalles)
+                                                {
+                                                    <div class="small">
+                                                        <strong>@d.ArticuloCodigo</strong> · @d.CodigoLote · vence @d.FechaVencimiento.ToString("d") · @d.Cantidad × @d.CostoUnitario.ToString("N2")
+                                                    </div>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td><small>@r.ReferenciaKardex</small></td>
+                                    <td>@r.Total.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (mostrarRecepcion)
+            {
+                <div class="card inv-card accent-info mb-3">
+                    <div class="card-header fw-semibold">Registrar recepción en Bodega Central</div>
+                    <div class="card-body">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Documento</label>
+                                <input class="form-control" @bind="formRecepcion.Documento" maxlength="100" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Observación</label>
+                                <input class="form-control" @bind="formRecepcion.Observacion" maxlength="500" />
+                            </div>
+                            <div class="col-md-2 d-flex align-items-end">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" @bind="formRecepcion.CerrarCorto" id="recepcion-cerrar-corto" />
+                                    <label class="form-check-label" for="recepcion-cerrar-corto">Cerrar corto</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h6>Lotes recibidos</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle inv-table">
+                                <thead>
+                                    <tr>
+                                        <th style="min-width: 220px">Línea pendiente</th>
+                                        <th>Código de lote</th>
+                                        <th>Fabricación</th>
+                                        <th>Vencimiento</th>
+                                        <th>Cantidad</th>
+                                        <th>Costo unitario</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var lote in formRecepcion.Lotes)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <select class="form-select form-select-sm" @bind="lote.OrdenCompraLineaId" @bind:after="() => OnLineaLoteCambiada(lote)">
+                                                    <option value="0">Seleccione...</option>
+                                                    @foreach (var l in LineasPendientes)
+                                                    {
+                                                        <option value="@l.Id">@l.ArticuloCodigo - @l.ArticuloNombre (pend. @l.CantidadPendiente)</option>
+                                                    }
+                                                </select>
+                                            </td>
+                                            <td><input class="form-control form-control-sm" @bind="lote.CodigoLote" maxlength="60" /></td>
+                                            <td><input type="date" class="form-control form-control-sm" @bind="lote.FechaFabricacion" /></td>
+                                            <td><input type="date" class="form-control form-control-sm" @bind="lote.FechaVencimiento" /></td>
+                                            <td><input type="number" class="form-control form-control-sm" @bind="lote.Cantidad" /></td>
+                                            <td><input type="number" step="0.0001" class="form-control form-control-sm" @bind="lote.CostoUnitario" /></td>
+                                            <td>
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => formRecepcion.Lotes.Remove(lote)" disabled="@(formRecepcion.Lotes.Count == 1)">×</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <button class="btn btn-sm btn-outline-primary" @onclick="AgregarLote">+ Agregar lote</button>
+                        <div class="mt-3">
+                            <button class="btn btn-success" @onclick="Recibir" disabled="@guardando">@(guardando ? "Registrando..." : "Registrar recepción")</button>
+                            <button class="btn btn-secondary ms-2" @onclick="() => mostrarRecepcion = false" disabled="@guardando">Cancelar</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <AuthorizeView Policy="@PermisosWeb.OrdenesCompraAdministrar">
+                <Authorized>
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (seleccionada.Estado == "Borrador")
+                        {
+                            <button class="btn btn-primary" @onclick="MarcarOrdenada">Marcar como ordenada</button>
+                        }
+                        @if (seleccionada.Estado is "Ordenada" or "Parcial")
+                        {
+                            <button class="btn btn-success" @onclick="IniciarRecepcion">Registrar recepción</button>
+                            <button class="btn btn-outline-warning" @onclick="CerrarCorto">Cerrar corto</button>
+                        }
+                        @if (seleccionada.Estado is "Borrador" or "Ordenada" or "Parcial")
+                        {
+                            <button class="btn btn-outline-danger" @onclick="CancelarOrden">Cancelar orden</button>
+                        }
+                    </div>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="inv-stat">
+            <span class="inv-stat-label">Órdenes registradas</span>
+            <span class="inv-stat-value">@ordenes.Count</span>
+            <span class="inv-stat-note">En el filtro actual</span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="inv-stat">
+            <span class="inv-stat-label">Pendientes de recepción</span>
+            <span class="inv-stat-value">@ordenes.Count(x => x.Estado is "Ordenada" or "Parcial")</span>
+            <span class="inv-stat-note">Ordenadas y parciales</span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="inv-stat">
+            <span class="inv-stat-label">Recibidas</span>
+            <span class="inv-stat-value">@ordenes.Count(x => x.Estado == "Recibida")</span>
+            <span class="inv-stat-note">Conforme a lo pedido</span>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="inv-stat">
+            <span class="inv-stat-label">Cerradas / canceladas</span>
+            <span class="inv-stat-value">@ordenes.Count(x => x.Estado is "CerradaCorta" or "Cancelada")</span>
+            <span class="inv-stat-note">Sin saldo pendiente</span>
+        </div>
+    </div>
+</div>
+
+<div class="card inv-card">
+    <div class="card-body">
+        <div class="row g-2 mb-3 inv-toolbar">
+            <div class="col-md-4">
+                <input class="form-control" placeholder="Buscar por número o proveedor" @bind="buscar" @bind:event="oninput" @onkeyup="Buscar" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="estado" @bind:after="Cargar">
+                    <option value="">Todos los estados</option>
+                    @foreach (var e in Estados)
+                    {
+                        <option value="@e">@e</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="proveedorId" @bind:after="Cargar">
+                    <option value="0">Todos los proveedores</option>
+                    @foreach (var p in proveedores)
+                    {
+                        <option value="@p.Id">@p.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2 d-grid">
+                <button class="btn btn-outline-primary" @onclick="Cargar">Buscar</button>
+            </div>
+        </div>
+
+        @if (cargando)
+        {
+            <div class="inv-empty">Cargando...</div>
+        }
+        else if (ordenes.Count == 0)
+        {
+            <div class="inv-empty">No hay órdenes que coincidan con los filtros.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle inv-table">
+                    <thead>
+                        <tr>
+                            <SortableTh Text="Número" Column="numero" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Proveedor" Column="proveedor" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Solicitante" Column="solicitante" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Estado" Column="estado" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Creación" Column="creacion" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <SortableTh Text="Estimado" Column="estimado" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var o in Filas)
+                        {
+                            <tr>
+                                <td><strong>@o.Numero</strong></td>
+                                <td>@o.ProveedorNombre</td>
+                                <td>@o.SucursalSolicitanteNombre</td>
+                                <td><span class="badge @BadgeEstado(o.Estado)">@o.Estado</span></td>
+                                <td>@o.FechaCreacion.LocalDateTime.ToString("g")</td>
+                                <td>@o.CostoEstimado.ToString("N2")</td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="async () => await VerDetalle(o.Id)">Ver detalle</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Paginator Page="pagina" PageSize="TamanoPagina" TotalItems="totalOrdenes" OnPageChanged="IrPagina" />
+        }
+    </div>
+</div>
+</div>
+
+@code {
+    private static readonly string[] Estados = ["Borrador", "Ordenada", "Parcial", "Recibida", "CerradaCorta", "Cancelada"];
+
+    private List<OrdenCompraDto> ordenes = [];
+    private List<ArticuloDto> articulos = [];
+    private List<ProveedorDto> proveedores = [];
+    private List<SucursalDto> sucursales = [];
+    private List<ArticuloProveedorDto> fuentes = [];
+    private OrdenCompraDto? seleccionada;
+    private CrearOrdenCompraRequest formCrear = new();
+    private RecibirOrdenCompraRequest formRecepcion = new();
+    private string? buscar;
+    private string estado = string.Empty;
+    private int proveedorId;
+    private string orden = "creacion";
+    private bool desc = true;
+    private bool cargando;
+    private int pagina = 1;
+    private int totalOrdenes;
+    private const int TamanoPagina = 20;
+    private IEnumerable<OrdenCompraDto> Filas
+    {
+        get
+        {
+            var items = ordenes;
+            return (orden, desc) switch
+            {
+                ("numero", false) => items.OrderBy(x => x.Numero),
+                ("numero", true) => items.OrderByDescending(x => x.Numero),
+                ("proveedor", false) => items.OrderBy(x => x.ProveedorNombre),
+                ("proveedor", true) => items.OrderByDescending(x => x.ProveedorNombre),
+                ("solicitante", false) => items.OrderBy(x => x.SucursalSolicitanteNombre),
+                ("solicitante", true) => items.OrderByDescending(x => x.SucursalSolicitanteNombre),
+                ("estado", false) => items.OrderBy(x => x.Estado),
+                ("estado", true) => items.OrderByDescending(x => x.Estado),
+                ("estimado", false) => items.OrderBy(x => x.CostoEstimado),
+                ("estimado", true) => items.OrderByDescending(x => x.CostoEstimado),
+                ("creacion", false) => items.OrderBy(x => x.FechaCreacion),
+                _ => items.OrderByDescending(x => x.FechaCreacion)
+            };
+        }
+    }
+
+    private bool guardando;
+    private bool mostrarFormularioCrear;
+    private bool mostrarRecepcion;
+    private string? error;
+    private string? mensaje;
+
+    private IEnumerable<OrdenCompraLineaDto> LineasPendientes =>
+        seleccionada?.Lineas.Where(x => x.Activa && x.CantidadPendiente > 0) ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var articulosTask = Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?pageSize=500");
+            var proveedoresTask = Api.GetAsync<PagedResult<ProveedorDto>>("/api/proveedores?pageSize=500&activo=true");
+            var sucursalesTask = Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true");
+            var fuentesTask = Api.GetAsync<List<ArticuloProveedorDto>>("/api/fuentes-compra?activo=true");
+            await Task.WhenAll(articulosTask, proveedoresTask, sucursalesTask, fuentesTask);
+
+            articulos = (await articulosTask)?.Items ?? [];
+            proveedores = (await proveedoresTask)?.Items ?? [];
+            sucursales = (await sucursalesTask)?.Where(x => x.Activo).ToList() ?? [];
+            fuentes = (await fuentesTask) ?? [];
+
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private Task Cargar() => Cargar(1);
+
+    private async Task Cargar(int nuevaPagina)
+    {
+        cargando = true;
+        error = null;
+        pagina = Math.Max(1, nuevaPagina);
+        try
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrWhiteSpace(buscar)) query.Add($"buscar={Uri.EscapeDataString(buscar.Trim())}");
+            if (!string.IsNullOrWhiteSpace(estado)) query.Add($"estado={estado}");
+            if (proveedorId > 0) query.Add($"proveedorId={proveedorId}");
+            query.Add($"page={pagina}");
+            query.Add($"pageSize={TamanoPagina}");
+
+            var resultado = await Api.GetAsync<PagedResult<OrdenCompraDto>>($"/api/ordenes-compra?{string.Join("&", query)}");
+            ordenes = resultado?.Items ?? [];
+            totalOrdenes = resultado?.TotalItems ?? 0;
+
+            if (seleccionada is not null)
+                seleccionada = ordenes.FirstOrDefault(x => x.Id == seleccionada.Id);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private Task IrPagina(int nuevaPagina) => Cargar(nuevaPagina);
+
+    private async Task Buscar(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+            await Cargar(1);
+    }
+
+    private void Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+    }
+
+    private async Task VerDetalle(int id)
+    {
+        cargando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            seleccionada = await Api.GetAsync<OrdenCompraDto>($"/api/ordenes-compra/{id}");
+            mostrarRecepcion = false;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void NuevaOrden()
+    {
+        formCrear = new CrearOrdenCompraRequest
+        {
+            SucursalSolicitanteId = sucursales.FirstOrDefault()?.Id ?? 0,
+            Lineas = [NuevaLinea()]
+        };
+        mostrarFormularioCrear = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private static CrearOrdenCompraLineaRequest NuevaLinea() => new();
+
+    private void AgregarLinea() => formCrear.Lineas.Add(NuevaLinea());
+
+    private IEnumerable<ArticuloProveedorDto> FuentesDe(int proveedorId, int articuloId) =>
+        fuentes.Where(x => x.Activo
+            && x.ArticuloId == articuloId
+            && (proveedorId <= 0 || x.ProveedorId == proveedorId));
+
+    private void OnProveedorCambiado()
+    {
+        foreach (var linea in formCrear.Lineas)
+        {
+            linea.ArticuloProveedorId = 0;
+            linea.CostoUnitario = 0m;
+            linea.CodigoProveedor = null;
+        }
+    }
+
+    private void OnArticuloLineaCambiada(CrearOrdenCompraLineaRequest linea)
+    {
+        linea.ArticuloProveedorId = 0;
+        linea.CostoUnitario = 0m;
+        linea.CodigoProveedor = null;
+    }
+
+    private void OnFuenteLineaCambiada(CrearOrdenCompraLineaRequest linea)
+    {
+        var fuente = fuentes.FirstOrDefault(x => x.Id == linea.ArticuloProveedorId);
+        if (fuente is null)
+            return;
+
+        if (formCrear.ProveedorId > 0 && fuente.ProveedorId != formCrear.ProveedorId)
+        {
+            linea.ArticuloProveedorId = 0;
+            linea.CostoUnitario = 0m;
+            linea.CodigoProveedor = null;
+            error = "La fuente de compra no corresponde al proveedor seleccionado.";
+            return;
+        }
+
+        linea.CostoUnitario = fuente.PrecioCompra;
+        linea.CodigoProveedor = fuente.CodigoProveedor;
+
+        if (formCrear.ProveedorId == 0)
+            formCrear.ProveedorId = fuente.ProveedorId;
+    }
+
+    private async Task GuardarOrden()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (formCrear.ProveedorId <= 0 || formCrear.SucursalSolicitanteId <= 0)
+                throw new InvalidOperationException("Seleccione el proveedor y la sucursal solicitante.");
+
+            if (formCrear.Lineas.Count == 0)
+                throw new InvalidOperationException("Agregue al menos una línea.");
+
+            var fuentesInvalidas = formCrear.Lineas.Any(linea =>
+            {
+                var fuente = fuentes.FirstOrDefault(x => x.Id == linea.ArticuloProveedorId);
+                return fuente is null
+                    || !fuente.Activo
+                    || fuente.ProveedorId != formCrear.ProveedorId
+                    || fuente.ArticuloId != linea.ArticuloId;
+            });
+
+            if (fuentesInvalidas)
+                throw new InvalidOperationException("Cada línea debe tener una fuente activa del proveedor y artículo seleccionados.");
+
+            var orden = await Api.PostAsync<CrearOrdenCompraRequest, OrdenCompraDto>("/api/ordenes-compra", formCrear);
+            mostrarFormularioCrear = false;
+            await Cargar();
+
+            if (orden is not null)
+                await VerDetalle(orden.Id);
+
+            mensaje = $"Orden {orden?.Numero} creada correctamente.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task MarcarOrdenada()
+    {
+        if (seleccionada is null)
+            return;
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            var request = new MarcarOrdenadaOrdenCompraRequest
+            {
+                FechaEsperada = seleccionada.FechaEsperada ?? DateOnly.FromDateTime(DateTime.Today.AddDays(7))
+            };
+            seleccionada = await Api.PostAsync<MarcarOrdenadaOrdenCompraRequest, OrdenCompraDto>(
+                $"/api/ordenes-compra/{seleccionada.Id}/marcar-ordenada", request);
+            mensaje = "Orden marcada como ordenada.";
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private void IniciarRecepcion()
+    {
+        formRecepcion = new RecibirOrdenCompraRequest
+        {
+            Lotes = [NuevoLote()]
+        };
+        mostrarRecepcion = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private RecibirOrdenCompraLoteRequest NuevoLote()
+    {
+        var linea = LineasPendientes.FirstOrDefault();
+        return new RecibirOrdenCompraLoteRequest
+        {
+            OrdenCompraLineaId = linea?.Id ?? 0,
+            Cantidad = Math.Min(linea?.CantidadPendiente ?? 0, 1),
+            CostoUnitario = linea?.CostoUnitario ?? 0m,
+            FechaVencimiento = DateOnly.FromDateTime(DateTime.Today.AddYears(1))
+        };
+    }
+
+    private void AgregarLote() => formRecepcion.Lotes.Add(NuevoLote());
+
+    private void OnLineaLoteCambiada(RecibirOrdenCompraLoteRequest lote)
+    {
+        var linea = LineasPendientes.FirstOrDefault(x => x.Id == lote.OrdenCompraLineaId);
+        if (linea is null)
+            return;
+
+        lote.CostoUnitario = linea.CostoUnitario;
+        lote.Cantidad = Math.Min(linea.CantidadPendiente, 1);
+    }
+
+    private async Task Recibir()
+    {
+        if (seleccionada is null)
+            return;
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (formRecepcion.Lotes.Count == 0)
+                throw new InvalidOperationException("Agregue al menos un lote.");
+
+            var resultado = await Api.PostAsync<RecibirOrdenCompraRequest, RecepcionOrdenCompraResultado>(
+                $"/api/ordenes-compra/{seleccionada.Id}/recepcion", formRecepcion);
+
+            mostrarRecepcion = false;
+            await Cargar();
+            await VerDetalle(seleccionada.Id);
+            mensaje = $"Recepción registrada. Referencia: {resultado?.Referencia}. Estado: {resultado?.Estado}.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task CerrarCorto()
+    {
+        if (seleccionada is null)
+            return;
+
+        var motivo = await JS.InvokeAsync<string?>("prompt", "Motivo del cierre corto:", "Faltó mercadería del proveedor");
+        if (motivo is null)
+            return;
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            var request = new CerrarCortoOrdenCompraRequest { Motivo = motivo };
+            var actualizada = await Api.PostAsync<CerrarCortoOrdenCompraRequest, OrdenCompraDto>(
+                $"/api/ordenes-compra/{seleccionada.Id}/cerrar-corto", request);
+            await Cargar();
+            await VerDetalle(seleccionada.Id);
+            mensaje = $"Orden cerrada como corta ({actualizada?.Estado}).";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task CancelarOrden()
+    {
+        if (seleccionada is null)
+            return;
+
+        if (!await JS.InvokeAsync<bool>("confirm", $"¿Cancelar la orden {seleccionada.Numero}?"))
+            return;
+
+        var motivo = await JS.InvokeAsync<string?>("prompt", "Motivo de la cancelación:", "Pedido cancelado");
+        if (motivo is null)
+            return;
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            var request = new CancelarOrdenCompraRequest { Motivo = motivo };
+            await Api.PostAsync<CancelarOrdenCompraRequest, OrdenCompraDto>(
+                $"/api/ordenes-compra/{seleccionada.Id}/cancelar", request);
+            await Cargar();
+            await VerDetalle(seleccionada.Id);
+            mensaje = "Orden cancelada.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private static string BadgeEstado(string estado) => estado switch
+    {
+        "Borrador" => "bg-secondary",
+        "Ordenada" => "bg-primary",
+        "Parcial" => "bg-info text-dark",
+        "Recibida" => "bg-success",
+        "CerradaCorta" => "bg-warning text-dark",
+        "Cancelada" => "bg-dark",
+        _ => "bg-light text-dark"
+    };
+}

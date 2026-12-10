@@ -1,0 +1,566 @@
+@page "/admin/precios"
+@attribute [Authorize(Policy = PermisosWeb.OperacionInventario)]
+@inject IApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Precios por sucursal</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Precios por sucursal</h1>
+    <AuthorizeView Policy="@PermisosWeb.PreciosAdministrar">
+        <Authorized>
+            <button class="btn btn-primary" @onclick="Nuevo" disabled="@(sucursalId <= 0)">Nuevo precio</button>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (sucursalId > 0)
+{
+    <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Configuración de cálculo</span>
+            <span class="badge @(esAutomatico ? "bg-primary" : "bg-secondary")">
+                @(esAutomatico ? "Automático" : "Manual")
+            </span>
+        </div>
+        <div class="card-body">
+            <AuthorizeView Policy="@PermisosWeb.PreciosAdministrar">
+                <Authorized>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-2">
+                            <label class="form-label">Modo</label>
+                            <select id="configModo" class="form-select" @bind="configForm.Modo" @bind:after="ActualizarSugerencia">
+                                <option value="Manual">Manual</option>
+                                <option value="Automatico">Automático</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Margen venta %</label>
+                            <input type="number" step="0.01" min="0" max="100" class="form-control" @bind="configForm.MargenVentaPorcentaje" @bind:after="ActualizarSugerencia" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Margen mínimo %</label>
+                            <input type="number" step="0.01" min="0" max="100" class="form-control" @bind="configForm.MargenMinimoPorcentaje" @bind:after="ActualizarSugerencia" />
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label">Decimales</label>
+                            <input type="number" step="1" min="0" max="4" class="form-control" @bind="configForm.Decimales" @bind:after="ActualizarSugerencia" />
+                        </div>
+                        <div class="col-md-2">
+                            <button class="btn btn-outline-primary w-100" @onclick="GuardarConfiguracion" disabled="@guardandoConfig">Guardar configuración</button>
+                        </div>
+                        @if (esAutomatico)
+                        {
+                            <div class="col-md-3">
+                                <button class="btn btn-outline-secondary w-100" @onclick="Recalcular" disabled="@guardandoConfig">Recalcular precios</button>
+                            </div>
+                        }
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    <p class="mb-0 text-muted">
+                        Margen de venta @configForm.MargenVentaPorcentaje % · margen mínimo @configForm.MargenMinimoPorcentaje %.
+                    </p>
+                </NotAuthorized>
+            </AuthorizeView>
+
+            @if (esAutomatico)
+            {
+                <div class="alert alert-light border small mt-3 mb-0">
+                    Modo automático: precio de venta = costo × (1 + @configForm.MargenVentaPorcentaje %);
+                    precio mínimo = costo × (1 + @configForm.MargenMinimoPorcentaje %), redondeado a @configForm.Decimales decimales.
+                    Los valores se recalculan al guardar la configuración o al cambiar el costo del artículo.
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label">Sucursal</label>
+                <select class="form-select" @bind="sucursalId" @bind:after="Cargar">
+                    <option value="0">Seleccione...</option>
+                    @foreach (var s in sucursales)
+                    {
+                        <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">Buscar artículo</label>
+                <input class="form-control" @bind="buscar" @bind:event="oninput" placeholder="Código o nombre" />
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-outline-secondary w-100" @onclick="Cargar" disabled="@(sucursalId <= 0 || cargando)">Actualizar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (mostrarFormulario)
+{
+    <div class="card mb-4">
+        <div class="card-header">@(editando ? "Editar precio" : "Nuevo precio")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Artículo</label>
+                    <select id="precioArticulo" class="form-select" @bind="form.ArticuloId" @bind:after="ActualizarSugerencia" disabled="@editando">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var a in articulos)
+                        {
+                            <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Precio venta</label>
+                    <input id="precioVenta" type="number" step="0.0001" class="form-control" @bind="form.PrecioVenta" readonly="@esAutomatico" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Precio mínimo</label>
+                    <input id="precioMinimo" type="number" step="0.0001" class="form-control" @bind="form.PrecioMinimo" readonly="@esAutomatico" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Vigente desde</label>
+                    <input type="date" class="form-control" @bind="form.VigenteDesde" />
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="form.Activo" id="precioActivo" />
+                        <label class="form-check-label" for="precioActivo">Activo</label>
+                    </div>
+                </div>
+            </div>
+            @if (sugerencia is not null)
+            {
+                <div class="alert alert-light border small mt-3 mb-0">
+                    Sugerencia (@sugerencia.Modo): costo @sugerencia.CostoCompra.ToString("N2") ·
+                    venta @sugerencia.PrecioVenta.ToString("N2") · mínimo @sugerencia.PrecioMinimo.ToString("N2").
+                    @if (esAutomatico)
+                    {
+                        <text>Estos valores se aplicarán al guardar.</text>
+                    }
+                    else
+                    {
+                        <button class="btn btn-link btn-sm p-0" @onclick="AplicarSugerencia">Aplicar sugerencia</button>
+                    }
+                </div>
+            }
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</button>
+                <button class="btn btn-secondary ms-2" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (sucursalId <= 0)
+{
+    <div class="alert alert-info">Seleccione una sucursal para consultar sus precios.</div>
+}
+else if (cargando)
+{
+    <p>Cargando...</p>
+}
+else if (filtrados.Count == 0)
+{
+    <div class="alert alert-info">No hay precios registrados para esta sucursal.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle inv-table">
+            <thead>
+                <tr>
+                    <SortableTh Text="Artículo" Column="articulo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Precio venta" Column="venta" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Precio mínimo" Column="minimo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Vigente desde" Column="vigencia" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Activo" Column="activo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in FilasPagina)
+                {
+                    <tr>
+                        <td>@p.ArticuloCodigo - @p.ArticuloNombre</td>
+                        <td class="text-end">@p.PrecioVenta.ToString("N2")</td>
+                        <td class="text-end">@(p.PrecioMinimo?.ToString("N2") ?? "-")</td>
+                        <td>@p.VigenteDesde.LocalDateTime.ToString("dd/MM/yyyy")</td>
+                        <td>@(p.Activo ? "Sí" : "No")</td>
+                        <td class="text-end">
+                            <AuthorizeView Policy="@PermisosWeb.PreciosAdministrar">
+                                <Authorized>
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(p)">Editar</button>
+                                    @if (p.Activo)
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => Desactivar(p)">Desactivar</button>
+                                    }
+                                </Authorized>
+                            </AuthorizeView>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <Paginator Page="pagina" PageSize="TamanoPagina" TotalItems="TotalFiltrados" OnPageChanged="IrPagina" />
+}
+
+@code {
+    private List<SucursalDto> sucursales = [];
+    private List<ArticuloDto> articulos = [];
+    private List<PrecioSucursalDto> precios = [];
+    private PrecioForm form = new();
+    private UpsertConfiguracionPrecioRequest configForm = new();
+    private PrecioSugeridoDto? sugerencia;
+    private int sucursalId;
+    private string buscar = string.Empty;
+    private string orden = "articulo";
+    private bool desc;
+    private bool cargando;
+    private bool guardando;
+    private bool guardandoConfig;
+    private bool mostrarFormulario;
+    private bool editando;
+    private string? error;
+    private string? mensaje;
+    private int pagina = 1;
+    private const int TamanoPagina = 20;
+
+    private bool esAutomatico =>
+        string.Equals(configForm.Modo, "Automatico", StringComparison.OrdinalIgnoreCase);
+
+    private List<PrecioSucursalDto> filtrados
+    {
+        get
+        {
+            var items = precios.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(buscar))
+            {
+                items = items.Where(p =>
+                    p.ArticuloCodigo.Contains(buscar, StringComparison.OrdinalIgnoreCase)
+                    || p.ArticuloNombre.Contains(buscar, StringComparison.OrdinalIgnoreCase));
+            }
+
+            items = (orden, desc) switch
+            {
+                ("venta", false) => items.OrderBy(x => x.PrecioVenta),
+                ("venta", true) => items.OrderByDescending(x => x.PrecioVenta),
+                ("minimo", false) => items.OrderBy(x => x.PrecioMinimo),
+                ("minimo", true) => items.OrderByDescending(x => x.PrecioMinimo),
+                ("vigencia", false) => items.OrderBy(x => x.VigenteDesde),
+                ("vigencia", true) => items.OrderByDescending(x => x.VigenteDesde),
+                ("activo", false) => items.OrderBy(x => x.Activo),
+                ("activo", true) => items.OrderByDescending(x => x.Activo),
+                ("articulo", true) => items.OrderByDescending(x => x.ArticuloNombre),
+                _ => items.OrderBy(x => x.ArticuloNombre)
+            };
+
+            return items.ToList();
+        }
+    }
+
+    private int TotalFiltrados => filtrados.Count;
+    private IEnumerable<PrecioSucursalDto> FilasPagina => filtrados.Skip((Math.Max(1, pagina) - 1) * TamanoPagina).Take(TamanoPagina);
+
+    private void Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+        pagina = 1;
+    }
+
+    private void IrPagina(int nuevaPagina)
+    {
+        pagina = Math.Max(1, nuevaPagina);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales = await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? [];
+            var paged = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos = paged?.Items ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Cargar()
+    {
+        mostrarFormulario = false;
+        precios = [];
+        if (sucursalId <= 0)
+        {
+            return;
+        }
+
+        cargando = true;
+        error = null;
+        pagina = 1;
+        try
+        {
+            var acumulados = new List<PrecioSucursalDto>();
+            var page = 1;
+            const int size = 200;
+            while (true)
+            {
+                var paged = await Api.GetAsync<PagedResult<PrecioSucursalDto>>(
+                    $"/api/precios?sucursalId={sucursalId}&page={page}&pageSize={size}");
+                if (paged is null || paged.Items.Count == 0)
+                    break;
+
+                acumulados.AddRange(paged.Items);
+                if (acumulados.Count >= paged.TotalItems || paged.Items.Count < size)
+                    break;
+                page++;
+            }
+            precios = acumulados;
+
+            var configuracion = await Api.GetAsync<ConfiguracionPrecioDto>(
+                $"/api/precios/configuracion?sucursalId={sucursalId}");
+            if (configuracion is not null)
+            {
+                configForm = new UpsertConfiguracionPrecioRequest
+                {
+                    SucursalId = configuracion.SucursalId,
+                    Modo = configuracion.Modo,
+                    MargenVentaPorcentaje = configuracion.MargenVentaPorcentaje,
+                    MargenMinimoPorcentaje = configuracion.MargenMinimoPorcentaje,
+                    Decimales = configuracion.Decimales
+                };
+            }
+
+            if (form.ArticuloId > 0)
+            {
+                await ActualizarSugerencia();
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void Nuevo()
+    {
+        form = new PrecioForm();
+        editando = false;
+        mostrarFormulario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Editar(PrecioSucursalDto p)
+    {
+        form = new PrecioForm
+        {
+            ArticuloId = p.ArticuloId,
+            PrecioVenta = p.PrecioVenta,
+            PrecioMinimo = p.PrecioMinimo,
+            VigenteDesde = p.VigenteDesde.LocalDateTime.Date,
+            Activo = p.Activo
+        };
+        editando = true;
+        mostrarFormulario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Cancelar()
+    {
+        mostrarFormulario = false;
+        error = null;
+    }
+
+    private async Task Guardar()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (form.ArticuloId <= 0)
+                throw new InvalidOperationException("Seleccione un artículo.");
+
+            if (esAutomatico)
+            {
+                await ActualizarSugerencia();
+                if (sugerencia is null)
+                    throw new InvalidOperationException("No se pudo calcular el precio sugerido.");
+
+                form.PrecioVenta = sugerencia.PrecioVenta;
+                form.PrecioMinimo = sugerencia.PrecioMinimo;
+            }
+
+            if (form.PrecioVenta < 0 || form.PrecioMinimo < 0)
+                throw new InvalidOperationException("Los precios no pueden ser negativos.");
+
+            var request = new UpsertPrecioSucursalRequest
+            {
+                SucursalId = sucursalId,
+                ArticuloId = form.ArticuloId,
+                PrecioVenta = form.PrecioVenta,
+                PrecioMinimo = form.PrecioMinimo,
+                VigenteDesde = form.VigenteDesde.HasValue
+                    ? new DateTimeOffset(form.VigenteDesde.Value)
+                    : null,
+                Activo = form.Activo
+            };
+
+            await Api.PutAsync<UpsertPrecioSucursalRequest, PrecioSucursalDto>("/api/precios", request);
+            mensaje = editando ? "Precio actualizado." : "Precio registrado.";
+            mostrarFormulario = false;
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task ActualizarSugerencia()
+    {
+        sugerencia = null;
+        if (sucursalId <= 0 || form.ArticuloId <= 0)
+            return;
+
+        try
+        {
+            sugerencia = await Api.GetAsync<PrecioSugeridoDto>(
+                $"/api/precios/sugerido?sucursalId={sucursalId}&articuloId={form.ArticuloId}");
+            if (sugerencia is not null && esAutomatico)
+            {
+                form.PrecioVenta = sugerencia.PrecioVenta;
+                form.PrecioMinimo = sugerencia.PrecioMinimo;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void AplicarSugerencia()
+    {
+        if (sugerencia is null)
+            return;
+
+        form.PrecioVenta = sugerencia.PrecioVenta;
+        form.PrecioMinimo = sugerencia.PrecioMinimo;
+    }
+
+    private async Task GuardarConfiguracion()
+    {
+        if (sucursalId <= 0)
+            return;
+
+        guardandoConfig = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            configForm.SucursalId = sucursalId;
+            await Api.PutAsync<UpsertConfiguracionPrecioRequest, ConfiguracionPrecioDto>(
+                "/api/precios/configuracion", configForm);
+            mensaje = esAutomatico
+                ? "Configuración guardada y precios recalculados."
+                : "Configuración guardada.";
+            await ActualizarSugerencia();
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardandoConfig = false;
+        }
+    }
+
+    private async Task Recalcular()
+    {
+        if (sucursalId <= 0)
+            return;
+
+        guardandoConfig = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.PostAsync<RecalcularPreciosRequest, object>(
+                "/api/precios/recalcular", new RecalcularPreciosRequest { SucursalId = sucursalId });
+            mensaje = "Precios recalculados.";
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardandoConfig = false;
+        }
+    }
+
+    private async Task Desactivar(PrecioSucursalDto p)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"¿Desactivar el precio de {p.ArticuloCodigo}?"))
+            return;
+
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/precios/{p.Id}");
+            mensaje = "Precio desactivado.";
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public class PrecioForm
+    {
+        public int ArticuloId { get; set; }
+        public decimal PrecioVenta { get; set; }
+        public decimal? PrecioMinimo { get; set; }
+        public DateTime? VigenteDesde { get; set; } = DateTime.Today;
+        public bool Activo { get; set; } = true;
+    }
+}

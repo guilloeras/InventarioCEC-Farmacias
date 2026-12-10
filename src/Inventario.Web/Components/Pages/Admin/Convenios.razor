@@ -1,0 +1,608 @@
+@page "/admin/convenios"
+@attribute [Authorize(Policy = PermisosWeb.OperacionInventario)]
+@inject IApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Convenios y tarifarios</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Convenios</h1>
+    <AuthorizeView Policy="@PermisosWeb.ConveniosAdministrar">
+        <Authorized>
+            <button class="btn btn-primary" @onclick="Nuevo">Nuevo convenio</button>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (mostrarFormulario)
+{
+    <div class="card mb-4">
+        <div class="card-header">@(editando ? "Editar convenio" : "Nuevo convenio")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label">Código</label>
+                    <input class="form-control" @bind="form.Codigo" maxlength="30" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Nombre</label>
+                    <input class="form-control" @bind="form.Nombre" maxlength="150" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Aseguradora</label>
+                    <input class="form-control" @bind="form.Aseguradora" maxlength="150" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Vigente desde</label>
+                    <input type="date" class="form-control" @bind="form.VigenteDesde" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">% coaseguro</label>
+                    <input type="number" step="0.01" class="form-control" @bind="form.PorcentajeCoaseguro" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Copago fijo</label>
+                    <input type="number" step="0.01" class="form-control" @bind="form.CopagoFijo" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Vigente hasta</label>
+                    <input type="date" class="form-control" @bind="form.VigenteHasta" />
+                </div>
+                @if (editando)
+                {
+                    <div class="col-md-2 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" @bind="form.Activo" id="convenioActivo" />
+                            <label class="form-check-label" for="convenioActivo">Activo</label>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</button>
+                <button class="btn btn-secondary ms-2" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label">Buscar</label>
+                <input class="form-control" @bind="buscar" @bind:event="oninput" placeholder="Código, nombre o aseguradora" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Estado</label>
+                <select class="form-select" @bind="filtroActivo">
+                    <option value="">Todos</option>
+                    <option value="true">Activos</option>
+                    <option value="false">Inactivos</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-primary w-100" @onclick="() => Cargar(1)" disabled="@cargando">Consultar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+else if (resultado is null || resultado.Items.Count == 0)
+{
+    <div class="alert alert-info">No hay convenios registrados.</div>
+}
+else
+{
+    <table class="table table-hover align-middle inv-table">
+        <thead>
+            <tr>
+                <SortableTh Text="Código" Column="codigo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Nombre" Column="nombre" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Aseguradora" Column="aseguradora" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="% coaseguro" Column="coaseguro" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                <SortableTh Text="Copago" Column="copago" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                <SortableTh Text="Vigencia" Column="vigencia" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <SortableTh Text="Activo" Column="activo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var c in resultado.Items)
+            {
+                <tr>
+                    <td>@c.Codigo</td>
+                    <td>@c.Nombre</td>
+                    <td>@c.Aseguradora</td>
+                    <td class="text-end">@c.PorcentajeCoaseguro.ToString("N2")</td>
+                    <td class="text-end">@c.CopagoFijo.ToString("N2")</td>
+                    <td>@c.VigenteDesde.ToString("dd/MM/yyyy") @(c.VigenteHasta is null ? "" : $" - {c.VigenteHasta.Value:dd/MM/yyyy}")</td>
+                    <td>@(c.Activo ? "Sí" : "No")</td>
+                    <td class="text-end">
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => VerTarifarios(c)">Tarifarios</button>
+                        <AuthorizeView Policy="@PermisosWeb.ConveniosAdministrar">
+                            <Authorized>
+                                <button class="btn btn-sm btn-outline-primary ms-1" @onclick="() => Editar(c)">Editar</button>
+                                @if (c.Activo)
+                                {
+                                    <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => Desactivar(c)">Desactivar</button>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <Paginator Page="resultado.Page" PageSize="resultado.PageSize" TotalItems="resultado.TotalItems" OnPageChanged="Cargar" />
+}
+
+@if (convenioSeleccionado is not null)
+{
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Tarifarios de @convenioSeleccionado.Codigo - @convenioSeleccionado.Nombre</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="CerrarTarifarios">Cerrar</button>
+        </div>
+        <div class="card-body">
+            <AuthorizeView Policy="@PermisosWeb.ConveniosAdministrar">
+                <Authorized>
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label">Artículo</label>
+                            <select class="form-select" @bind="tarifarioForm.ArticuloId" disabled="@editandoTarifario">
+                                <option value="0">Seleccione...</option>
+                                @foreach (var a in articulos)
+                                {
+                                    <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Precio convenio</label>
+                            <input type="number" step="0.0001" class="form-control" @bind="tarifarioForm.PrecioConvenio" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">% descuento</label>
+                            <input type="number" step="0.01" class="form-control" @bind="tarifarioForm.PorcentajeDescuento" />
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="tarifarioForm.Activo" id="tarifarioActivo" />
+                                <label class="form-check-label" for="tarifarioActivo">Activo</label>
+                            </div>
+                        </div>
+                        <div class="col-md-1">
+                            <button class="btn btn-primary w-100" @onclick="GuardarTarifario" disabled="@guardandoTarifario">@(editandoTarifario ? "Actualizar" : "Agregar")</button>
+                        </div>
+                    </div>
+                    @if (editandoTarifario)
+                    {
+                        <button class="btn btn-sm btn-secondary mb-3" @onclick="CancelarTarifario">Cancelar edición</button>
+                    }
+                </Authorized>
+            </AuthorizeView>
+
+            @if (cargandoTarifarios)
+            {
+                <p>Cargando tarifarios...</p>
+            }
+            else if (tarifarios.Count == 0)
+            {
+                <div class="alert alert-info mb-0">Este convenio no tiene tarifarios registrados.</div>
+            }
+            else
+            {
+                <div class="table-responsive"><table class="table table-sm table-hover align-middle inv-table">
+                    <thead>
+                        <tr>
+                            <th>Artículo</th>
+                            <th class="text-end">Precio convenio</th>
+                            <th class="text-end">% descuento</th>
+                            <th>Activo</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var t in TarifasPagina)
+                        {
+                            <tr>
+                                <td>@t.ArticuloCodigo - @t.ArticuloNombre</td>
+                                <td class="text-end">@t.PrecioConvenio.ToString("N2")</td>
+                                <td class="text-end">@t.PorcentajeDescuento.ToString("N2")</td>
+                                <td>@(t.Activo ? "Sí" : "No")</td>
+                                <td class="text-end">
+                                    <AuthorizeView Policy="@PermisosWeb.ConveniosAdministrar">
+                                        <Authorized>
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => EditarTarifario(t)">Editar</button>
+                                            @if (t.Activo)
+                                            {
+                                                <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => DesactivarTarifario(t)">Desactivar</button>
+                                            }
+                                        </Authorized>
+                                    </AuthorizeView>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Paginator Page="paginaTarifa" PageSize="TamanoTarifa" TotalItems="tarifarios.Count" OnPageChanged="IrPaginaTarifa" />
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<ArticuloDto> articulos = [];
+    private PagedResult<ConvenioDto>? resultado;
+    private List<TarifarioPrecioDto> tarifarios = [];
+    private int paginaTarifa = 1;
+    private const int TamanoTarifa = 10;
+    private IEnumerable<TarifarioPrecioDto> TarifasPagina => tarifarios.Skip((Math.Max(1, paginaTarifa) - 1) * TamanoTarifa).Take(TamanoTarifa);
+    private void IrPaginaTarifa(int p) => paginaTarifa = Math.Max(1, p);
+    private ConvenioDto? convenioSeleccionado;
+    private ConvenioForm form = new();
+    private TarifarioForm tarifarioForm = new();
+    private string buscar = string.Empty;
+    private string filtroActivo = string.Empty;
+    private string orden = "nombre";
+    private bool desc;
+    private bool cargando;
+    private bool guardando;
+    private bool guardandoTarifario;
+    private bool cargandoTarifarios;
+    private bool mostrarFormulario;
+    private bool editando;
+    private int? editId;
+    private bool editandoTarifario;
+    private string? error;
+    private string? mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var paged = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos = paged?.Items ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        await Cargar(1);
+    }
+
+    private async Task Cargar(int pagina)
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            var query = $"/api/convenios?page={Math.Max(1, pagina)}&pageSize=50&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
+            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar)}";
+            if (!string.IsNullOrWhiteSpace(filtroActivo)) query += $"&activo={filtroActivo}";
+
+            resultado = await Api.GetAsync<PagedResult<ConvenioDto>>(query);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+
+        await Cargar(1);
+    }
+
+    private void Nuevo()
+    {
+        form = new ConvenioForm();
+        editando = false;
+        editId = null;
+        mostrarFormulario = true;
+        convenioSeleccionado = null;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Editar(ConvenioDto c)
+    {
+        form = new ConvenioForm
+        {
+            Codigo = c.Codigo,
+            Nombre = c.Nombre,
+            Aseguradora = c.Aseguradora,
+            PorcentajeCoaseguro = c.PorcentajeCoaseguro,
+            CopagoFijo = c.CopagoFijo,
+            VigenteDesde = c.VigenteDesde.ToDateTime(TimeOnly.MinValue),
+            VigenteHasta = c.VigenteHasta?.ToDateTime(TimeOnly.MinValue),
+            Activo = c.Activo
+        };
+        editando = true;
+        editId = c.Id;
+        mostrarFormulario = true;
+        convenioSeleccionado = null;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Cancelar()
+    {
+        mostrarFormulario = false;
+        error = null;
+    }
+
+    private async Task Guardar()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Codigo)
+                || string.IsNullOrWhiteSpace(form.Nombre)
+                || string.IsNullOrWhiteSpace(form.Aseguradora))
+            {
+                throw new InvalidOperationException("Código, nombre y aseguradora son obligatorios.");
+            }
+
+            if (!form.VigenteDesde.HasValue)
+                throw new InvalidOperationException("Indique la fecha de vigencia desde.");
+
+            if (form.VigenteHasta.HasValue && form.VigenteHasta.Value < form.VigenteDesde.Value)
+                throw new InvalidOperationException("La vigencia hasta no puede ser anterior a la vigencia desde.");
+
+            var desde = DateOnly.FromDateTime(form.VigenteDesde.Value);
+            var hasta = form.VigenteHasta.HasValue
+                ? DateOnly.FromDateTime(form.VigenteHasta.Value)
+                : (DateOnly?)null;
+
+            if (editando && editId.HasValue)
+            {
+                var request = new ActualizarConvenioRequest
+                {
+                    Codigo = form.Codigo.Trim(),
+                    Nombre = form.Nombre.Trim(),
+                    Aseguradora = form.Aseguradora.Trim(),
+                    PorcentajeCoaseguro = form.PorcentajeCoaseguro,
+                    CopagoFijo = form.CopagoFijo,
+                    VigenteDesde = desde,
+                    VigenteHasta = hasta,
+                    Activo = form.Activo
+                };
+
+                await Api.PutAsync<ActualizarConvenioRequest, ConvenioDto>($"/api/convenios/{editId.Value}", request);
+                mensaje = "Convenio actualizado.";
+            }
+            else
+            {
+                var request = new CrearConvenioRequest
+                {
+                    Codigo = form.Codigo.Trim(),
+                    Nombre = form.Nombre.Trim(),
+                    Aseguradora = form.Aseguradora.Trim(),
+                    PorcentajeCoaseguro = form.PorcentajeCoaseguro,
+                    CopagoFijo = form.CopagoFijo,
+                    VigenteDesde = desde,
+                    VigenteHasta = hasta
+                };
+
+                await Api.PostAsync<CrearConvenioRequest, ConvenioDto>("/api/convenios", request);
+                mensaje = "Convenio creado.";
+            }
+
+            mostrarFormulario = false;
+            await Cargar(1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task Desactivar(ConvenioDto c)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", $"¿Desactivar el convenio {c.Codigo}?"))
+            return;
+
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/convenios/{c.Id}");
+            mensaje = "Convenio desactivado.";
+            if (convenioSeleccionado?.Id == c.Id)
+            {
+                convenioSeleccionado = null;
+                tarifarios = [];
+            }
+            await Cargar(resultado?.Page ?? 1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task VerTarifarios(ConvenioDto c)
+    {
+        convenioSeleccionado = c;
+        mostrarFormulario = false;
+        tarifarioForm = new TarifarioForm();
+        editandoTarifario = false;
+        await CargarTarifarios();
+    }
+
+    private void CerrarTarifarios()
+    {
+        convenioSeleccionado = null;
+        tarifarios = [];
+        tarifarioForm = new TarifarioForm();
+        editandoTarifario = false;
+    }
+
+    private async Task CargarTarifarios()
+    {
+        if (convenioSeleccionado is null)
+            return;
+
+        cargandoTarifarios = true;
+        error = null;
+        try
+        {
+            var paged = await Api.GetAsync<PagedResult<TarifarioPrecioDto>>(
+                $"/api/convenios/{convenioSeleccionado.Id}/tarifarios?pageSize=500");
+            tarifarios = paged?.Items ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargandoTarifarios = false;
+        }
+    }
+
+    private void EditarTarifario(TarifarioPrecioDto t)
+    {
+        tarifarioForm = new TarifarioForm
+        {
+            ArticuloId = t.ArticuloId,
+            PrecioConvenio = t.PrecioConvenio,
+            PorcentajeDescuento = t.PorcentajeDescuento,
+            Activo = t.Activo
+        };
+        editandoTarifario = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void CancelarTarifario()
+    {
+        tarifarioForm = new TarifarioForm();
+        editandoTarifario = false;
+    }
+
+    private async Task GuardarTarifario()
+    {
+        if (convenioSeleccionado is null)
+            return;
+
+        guardandoTarifario = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (tarifarioForm.ArticuloId <= 0)
+                throw new InvalidOperationException("Seleccione un artículo.");
+
+            if (tarifarioForm.PrecioConvenio < 0 || tarifarioForm.PorcentajeDescuento < 0)
+                throw new InvalidOperationException("El precio y el descuento no pueden ser negativos.");
+
+            var request = new UpsertTarifarioPrecioRequest
+            {
+                ArticuloId = tarifarioForm.ArticuloId,
+                PrecioConvenio = tarifarioForm.PrecioConvenio,
+                PorcentajeDescuento = tarifarioForm.PorcentajeDescuento,
+                Activo = tarifarioForm.Activo
+            };
+
+            await Api.PutAsync<UpsertTarifarioPrecioRequest, TarifarioPrecioDto>(
+                $"/api/convenios/{convenioSeleccionado.Id}/tarifarios",
+                request);
+
+            mensaje = editandoTarifario ? "Tarifario actualizado." : "Tarifario registrado.";
+            tarifarioForm = new TarifarioForm();
+            editandoTarifario = false;
+            await CargarTarifarios();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardandoTarifario = false;
+        }
+    }
+
+    private async Task DesactivarTarifario(TarifarioPrecioDto t)
+    {
+        if (convenioSeleccionado is null)
+            return;
+
+        if (!await JS.InvokeAsync<bool>("confirm", $"¿Desactivar el tarifario de {t.ArticuloCodigo}?"))
+            return;
+
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/convenios/{convenioSeleccionado.Id}/tarifarios/{t.Id}");
+            mensaje = "Tarifario desactivado.";
+            await CargarTarifarios();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public class ConvenioForm
+    {
+        public string Codigo { get; set; } = string.Empty;
+        public string Nombre { get; set; } = string.Empty;
+        public string Aseguradora { get; set; } = string.Empty;
+        public decimal PorcentajeCoaseguro { get; set; }
+        public decimal CopagoFijo { get; set; }
+        public DateTime? VigenteDesde { get; set; } = DateTime.Today;
+        public DateTime? VigenteHasta { get; set; }
+        public bool Activo { get; set; } = true;
+    }
+
+    public class TarifarioForm
+    {
+        public int ArticuloId { get; set; }
+        public decimal PrecioConvenio { get; set; }
+        public decimal PorcentajeDescuento { get; set; }
+        public bool Activo { get; set; } = true;
+    }
+}
+
+
+
+

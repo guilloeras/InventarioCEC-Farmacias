@@ -1,0 +1,258 @@
+@page "/inventario/kardex"
+@attribute [Authorize]
+@inject IApiClient Api
+
+<PageTitle>Kardex</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Kardex de movimientos</h1>
+    <div>
+        <a class="btn btn-outline-primary" href="/inventario">Volver a stock</a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Sucursal</label>
+                <select class="form-select" @bind="sucursalId">
+                    <option value="0">Todas</option>
+                    @foreach (var s in sucursales)
+                    {
+                        <option value="@s.Id">@s.Codigo - @s.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Artículo</label>
+                <select class="form-select" @bind="articuloId">
+                    <option value="0">Todos</option>
+                    @foreach (var a in articulos)
+                    {
+                        <option value="@a.Id">@a.Codigo - @a.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Tipo de movimiento</label>
+                <select class="form-select" @bind="tipoMovimiento">
+                    <option value="">Todos</option>
+                    @foreach (var t in tipos)
+                    {
+                        <option value="@t">@EtiquetaTipo(t)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Lote (ID)</label>
+                <input type="number" class="form-control" @bind="loteId" placeholder="Todos" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Buscar</label>
+                <input class="form-control" @bind="buscar" @bind:event="oninput" @onkeydown="BuscarTecla"
+                       placeholder="Referencia, observación, artículo o lote" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Desde</label>
+                <input type="date" class="form-control" @bind="desde" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Hasta</label>
+                <input type="date" class="form-control" @bind="hasta" />
+            </div>
+            <div class="col-md-6 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="() => Consultar(1)" disabled="@cargando">Consultar</button>
+                <button class="btn btn-outline-secondary" @onclick="Limpiar" disabled="@cargando">Limpiar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+else if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+else if (resultado is null || resultado.Items.Count == 0)
+{
+    <div class="alert alert-info">No hay movimientos para los filtros seleccionados.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover table-sm align-middle inv-table">
+            <thead>
+                <tr>
+                    <SortableTh Text="Fecha" Column="fecha" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Sucursal" Column="sucursal" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Artículo" Column="articulo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Lote" Column="lote" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Tipo" Column="tipo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Cantidad" Column="cantidad" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Costo unit." Column="costo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Saldo ant." Column="saldoanterior" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Saldo post." Column="saldoposterior" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" Class="text-end" />
+                    <SortableTh Text="Referencia" Column="referencia" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Usuario" Column="usuario" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var m in resultado.Items)
+                {
+                    <tr>
+                        <td>@m.FechaMovimiento.LocalDateTime.ToString("dd/MM/yyyy HH:mm")</td>
+                        <td>@m.SucursalCodigo</td>
+                        <td>@m.ArticuloCodigo - @m.ArticuloNombre</td>
+                        <td>@m.CodigoLote</td>
+                        <td>
+                            <span class="badge @ClaseTipo(m.TipoMovimiento)">@EtiquetaMovimiento(m)</span>
+                        </td>
+                        <td class="text-end">@CantidadConSigno(m)</td>
+                        <td class="text-end">@m.CostoUnitario.ToString("N2")</td>
+                        <td class="text-end">@m.SaldoAnterior</td>
+                        <td class="text-end">@m.SaldoPosterior</td>
+                        <td>@m.Referencia</td>
+                        <td>@m.UsuarioNombre</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <Paginator Page="resultado.Page" PageSize="resultado.PageSize" TotalItems="resultado.TotalItems" OnPageChanged="Consultar" />
+}
+
+@code {
+    private List<SucursalDto> sucursales = [];
+    private List<ArticuloDto> articulos = [];
+    private List<string> tipos = [];
+    private PagedResult<KardexMovimientoDto>? resultado;
+    private int sucursalId;
+    private int articuloId;
+    private int? loteId;
+    private string tipoMovimiento = string.Empty;
+    private string? buscar;
+    private DateTime? desde;
+    private DateTime? hasta;
+    private bool cargando;
+    private string? error;
+    private string orden = "fecha";
+    private bool desc = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales = await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? [];
+            var paged = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos = paged?.Items ?? [];
+            tipos = await Api.GetAsync<List<string>>("/api/inventario/kardex/tipos") ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        await Consultar(1);
+    }
+
+    private async Task Consultar(int pagina)
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            var query = $"/api/inventario/kardex?page={Math.Max(1, pagina)}&pageSize=50&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
+            if (sucursalId > 0) query += $"&sucursalId={sucursalId}";
+            if (articuloId > 0) query += $"&articuloId={articuloId}";
+            if (loteId is > 0) query += $"&loteId={loteId.Value}";
+            if (!string.IsNullOrWhiteSpace(tipoMovimiento)) query += $"&tipoMovimiento={Uri.EscapeDataString(tipoMovimiento)}";
+            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar.Trim())}";
+            if (desde.HasValue) query += $"&desde={desde.Value:yyyy-MM-dd}";
+            if (hasta.HasValue) query += $"&hasta={hasta.Value:yyyy-MM-dd}";
+
+            resultado = await Api.GetAsync<PagedResult<KardexMovimientoDto>>(query);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task Limpiar()
+    {
+        sucursalId = 0;
+        articuloId = 0;
+        loteId = null;
+        tipoMovimiento = string.Empty;
+        buscar = null;
+        desde = null;
+        hasta = null;
+        orden = "fecha";
+        desc = true;
+        await Consultar(1);
+    }
+
+    private async Task BuscarTecla(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await Consultar(1);
+    }
+
+    private async Task Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+
+        await Consultar(1);
+    }
+
+    private static bool EsSalida(string tipo) =>
+        tipo.StartsWith("Salida", StringComparison.Ordinal)
+        || tipo.StartsWith("Merma", StringComparison.Ordinal)
+        || tipo == "AjusteNegativo";
+
+    private static string CantidadConSigno(KardexMovimientoDto m) =>
+        $"{(EsSalida(m.TipoMovimiento) ? "-" : "+")}{m.Cantidad}";
+
+    private static string EtiquetaTipo(string tipo) => tipo switch
+    {
+        "EntradaCompra" => "Entrada compra",
+        "EntradaTraspaso" => "Entrada traspaso",
+        "SalidaVenta" => "Salida venta",
+        "SalidaTraspaso" => "Salida traspaso",
+        "MermaCaducado" => "Merma caducado",
+        "MermaRoturaEmpaque" => "Merma rotura",
+        "MermaGeneral" => "Merma (configurable)",
+        "AjustePositivo" => "Ajuste positivo",
+        "AjusteNegativo" => "Ajuste negativo",
+        _ => tipo
+    };
+
+    private static string ClaseTipo(string tipo) => tipo switch
+    {
+        "EntradaCompra" or "EntradaTraspaso" or "AjustePositivo" => "bg-success",
+        "SalidaVenta" or "SalidaTraspaso" or "AjusteNegativo" => "bg-warning text-dark",
+        "MermaCaducado" or "MermaRoturaEmpaque" or "MermaGeneral" => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private string EtiquetaMovimiento(KardexMovimientoDto movimiento) =>
+        movimiento.TipoMovimiento == "MermaGeneral"
+        && !string.IsNullOrWhiteSpace(movimiento.MotivoMermaNombre)
+            ? movimiento.MotivoMermaNombre
+            : EtiquetaTipo(movimiento.TipoMovimiento);
+}

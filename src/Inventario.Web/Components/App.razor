@@ -1,0 +1,107 @@
+﻿@inject IAparienciaService Apariencia
+
+<!DOCTYPE html>
+<html lang="es" data-theme="@Apariencia.Actual.TemaCss" data-bs-theme="@Apariencia.Actual.TemaCss">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["Inventario.Web.styles.css"]" />
+    <style>
+        :root {
+            --inv-accent: @Apariencia.Actual.ColorAcentoClaro;
+            --inv-bg: @Apariencia.Actual.ColorFondoClaro;
+            --inv-surface: @Apariencia.Actual.ColorSuperficieClaro;
+            --inv-text: @Apariencia.Actual.ColorTextoClaro;
+            --inv-border: @Apariencia.Actual.ColorBordeClaro;
+            --inv-on-accent: #ffffff;
+            --inv-muted: color-mix(in srgb, var(--inv-text) 62%, var(--inv-surface));
+            --inv-surface-soft: color-mix(in srgb, var(--inv-surface) 96%, var(--inv-bg));
+            --inv-border-strong: color-mix(in srgb, var(--inv-border) 70%, var(--inv-text));
+            --inv-accent-hover: color-mix(in srgb, var(--inv-accent) 80%, #000000);
+            --inv-accent-soft: color-mix(in srgb, var(--inv-accent) 10%, var(--inv-surface));
+            --inv-shadow: 0 1px 2px color-mix(in srgb, var(--inv-text) 6%, transparent),
+                          0 1px 3px color-mix(in srgb, var(--inv-text) 9%, transparent);
+        }
+
+        :root[data-theme="dark"],
+        :root[data-bs-theme="dark"] {
+            --inv-accent: @Apariencia.Actual.ColorAcentoOscuro;
+            --inv-bg: @Apariencia.Actual.ColorFondoOscuro;
+            --inv-surface: @Apariencia.Actual.ColorSuperficieOscuro;
+            --inv-text: @Apariencia.Actual.ColorTextoOscuro;
+            --inv-border: @Apariencia.Actual.ColorBordeOscuro;
+            --inv-on-accent: #0f172a;
+            --inv-muted: color-mix(in srgb, var(--inv-text) 68%, var(--inv-surface));
+            --inv-surface-soft: color-mix(in srgb, var(--inv-surface) 88%, var(--inv-bg));
+            --inv-border-strong: color-mix(in srgb, var(--inv-border) 60%, var(--inv-text));
+            --inv-accent-hover: color-mix(in srgb, var(--inv-accent) 85%, #ffffff);
+            --inv-accent-soft: color-mix(in srgb, var(--inv-accent) 16%, var(--inv-surface));
+        }
+
+        @@media (prefers-color-scheme: dark) {
+            :root[data-theme="auto"] {
+                --inv-accent: @Apariencia.Actual.ColorAcentoOscuro;
+                --inv-bg: @Apariencia.Actual.ColorFondoOscuro;
+                --inv-surface: @Apariencia.Actual.ColorSuperficieOscuro;
+                --inv-text: @Apariencia.Actual.ColorTextoOscuro;
+                --inv-border: @Apariencia.Actual.ColorBordeOscuro;
+                --inv-on-accent: #0f172a;
+                --inv-muted: color-mix(in srgb, var(--inv-text) 68%, var(--inv-surface));
+                --inv-surface-soft: color-mix(in srgb, var(--inv-surface) 88%, var(--inv-bg));
+                --inv-border-strong: color-mix(in srgb, var(--inv-border) 60%, var(--inv-text));
+                --inv-accent-hover: color-mix(in srgb, var(--inv-accent) 85%, #ffffff);
+                --inv-accent-soft: color-mix(in srgb, var(--inv-accent) 16%, var(--inv-surface));
+            }
+        }
+
+        :root {
+            color-scheme: light;
+        }
+
+        :root[data-theme="dark"] {
+            color-scheme: dark;
+        }
+
+        :root[data-theme="auto"] {
+            color-scheme: light dark;
+        }
+    </style>
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <script>
+        // Se ejecuta antes de pintar para evitar un destello del tema global
+        // cuando el navegador ya tiene una preferencia guardada.
+        (function () {
+            try {
+                var tema = localStorage.getItem('inventario-tema');
+                if (tema === 'light' || tema === 'dark') {
+                    document.documentElement.setAttribute('data-theme', tema);
+                    document.documentElement.setAttribute('data-bs-theme', tema);
+                }
+            } catch (e) { }
+        })();
+    </script>
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+
+<body>
+    <Routes @rendermode="InteractiveServer" />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["js/tema.js"]"></script>
+    <script src="@Assets["js/auth.js"]"></script>
+    <script src="@Assets["js/reposicion.js"]"></script>
+</body>
+
+</html>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await Apariencia.CargarAsync();
+    }
+}

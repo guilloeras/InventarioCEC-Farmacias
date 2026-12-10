@@ -1,0 +1,312 @@
+@page "/inventario/motivos-merma"
+@attribute [Authorize(Policy = PermisosWeb.InventarioAdministrar)]
+@inject IApiClient Api
+
+<PageTitle>Motivos de merma</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1>Motivos de merma</h1>
+        <p class="text-muted mb-0">Catálogo configurable usado al registrar mermas.</p>
+    </div>
+    <a class="btn btn-outline-primary" href="/inventario/mermas">Registrar merma</a>
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (form is not null)
+{
+    <div class="card mb-4">
+        <div class="card-header">@(editando ? "Editar motivo" : "Nuevo motivo")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Código</label>
+                    <input class="form-control" @bind:get="form!.Codigo" @bind:set="v => { if (form is not null) form.Codigo = v ?? string.Empty; }" maxlength="30" placeholder="EJemplo: HURTO" />
+                    <div class="form-text">Letras, números y guion bajo. Se guarda en mayúsculas.</div>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Nombre</label>
+                    <input class="form-control" @bind:get="form!.Nombre" @bind:set="v => { if (form is not null) form.Nombre = v ?? string.Empty; }" maxlength="100" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Orden</label>
+                    <input type="number" class="form-control" @bind:get="form!.Orden" @bind:set="v => { if (form is not null) form.Orden = v; }" />
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind:get="form!.Activo" @bind:set="v => { if (form is not null) form.Activo = v; }" id="motivo-activo" />
+                        <label class="form-check-label" for="motivo-activo">Activo</label>
+                    </div>
+                </div>
+                <div class="col-md-12">
+                    <label class="form-label">Descripción</label>
+                    <input class="form-control" @bind:get="form!.Descripcion" @bind:set="v => { if (form is not null) form.Descripcion = v; }" maxlength="500" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">
+                    @(guardando ? "Guardando..." : "Guardar")
+                </button>
+                <button class="btn btn-secondary ms-2" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="mb-3">
+        <button class="btn btn-primary" @onclick="Nuevo">Nuevo motivo</button>
+    </div>
+}
+
+@if (cargando)
+{
+    <p class="text-muted">Cargando...</p>
+}
+else if (motivos.Count == 0)
+{
+    <div class="alert alert-info">No hay motivos configurados.</div>
+}
+else
+{
+    <div class="inv-tools">
+        <div class="inv-search">
+            <i class="bi bi-search"></i>
+            <input class="form-control form-control-sm" @bind="buscar" @bind:event="oninput"
+                   placeholder="Buscar por código, nombre o descripción" aria-label="Buscar motivos" />
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover table-sm align-middle inv-table">
+            <thead>
+                <tr>
+                    <SortableTh Text="Orden" Column="orden" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Código" Column="codigo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Nombre" Column="nombre" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Descripción" Column="descripcion" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Tipo en kardex" Column="tipo" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <SortableTh Text="Estado" Column="estado" CurrentColumn="@orden" Descending="@desc" OnSort="Ordenar" />
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var motivo in Filas)
+                {
+                    <tr>
+                        <td>@motivo.Orden</td>
+                        <td><code>@motivo.Codigo</code></td>
+                        <td>@motivo.Nombre</td>
+                        <td>@motivo.Descripcion</td>
+                        <td>@motivo.TipoMovimiento</td>
+                        <td>
+                            <span class="badge @(motivo.Activo ? "bg-success" : "bg-secondary")">
+                                @(motivo.Activo ? "Activo" : "Inactivo")
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(motivo)">Editar</button>
+                            @if (motivo.Activo)
+                            {
+                                <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => Desactivar(motivo)">Desactivar</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<MotivoMermaDto> motivos = [];
+    private MotivoForm? form;
+    private bool editando;
+    private bool cargando;
+    private bool guardando;
+    private int? idEditando;
+    private string? error;
+    private string? mensaje;
+    private string? buscar;
+    private string orden = "orden";
+    private bool desc;
+    private IEnumerable<MotivoMermaDto> Filas
+    {
+        get
+        {
+            var items = motivos.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(buscar))
+            {
+                var termino = buscar.Trim();
+                items = items.Where(x =>
+                    x.Codigo.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                    || x.Nombre.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                    || (x.Descripcion?.Contains(termino, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
+
+            return (orden, desc) switch
+            {
+                ("codigo", false) => items.OrderBy(x => x.Codigo),
+                ("codigo", true) => items.OrderByDescending(x => x.Codigo),
+                ("nombre", false) => items.OrderBy(x => x.Nombre),
+                ("nombre", true) => items.OrderByDescending(x => x.Nombre),
+                ("descripcion", false) => items.OrderBy(x => x.Descripcion),
+                ("descripcion", true) => items.OrderByDescending(x => x.Descripcion),
+                ("tipo", false) => items.OrderBy(x => x.TipoMovimiento),
+                ("tipo", true) => items.OrderByDescending(x => x.TipoMovimiento),
+                ("estado", false) => items.OrderBy(x => x.Activo),
+                ("estado", true) => items.OrderByDescending(x => x.Activo),
+                ("orden", true) => items.OrderByDescending(x => x.Orden),
+                _ => items.OrderBy(x => x.Orden)
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Cargar();
+    }
+
+    private async Task Cargar()
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            motivos = await Api.GetAsync<List<MotivoMermaDto>>("/api/inventario/mermas/motivos?activo=false") ?? [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void Ordenar(string columna)
+    {
+        if (orden == columna)
+            desc = !desc;
+        else
+        {
+            orden = columna;
+            desc = false;
+        }
+    }
+
+    private void Nuevo()
+    {
+        form = new MotivoForm { Activo = true, Orden = motivos.Count + 1 };
+        idEditando = null;
+        editando = false;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Editar(MotivoMermaDto motivo)
+    {
+        form = new MotivoForm
+        {
+            Codigo = motivo.Codigo,
+            Nombre = motivo.Nombre,
+            Descripcion = motivo.Descripcion,
+            Orden = motivo.Orden,
+            Activo = motivo.Activo
+        };
+        idEditando = motivo.Id;
+        editando = true;
+        error = null;
+        mensaje = null;
+    }
+
+    private void Cancelar()
+    {
+        form = null;
+        error = null;
+    }
+
+    private async Task Guardar()
+    {
+        if (form is null)
+        {
+            return;
+        }
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Codigo) || string.IsNullOrWhiteSpace(form.Nombre))
+                throw new InvalidOperationException("El código y el nombre son obligatorios.");
+
+            var request = new UpsertMotivoMermaRequest
+            {
+                Codigo = form.Codigo.Trim(),
+                Nombre = form.Nombre.Trim(),
+                Descripcion = form.Descripcion,
+                Orden = form.Orden,
+                Activo = form.Activo
+            };
+
+            if (editando && idEditando.HasValue)
+            {
+                await Api.PutAsync<UpsertMotivoMermaRequest, MotivoMermaDto>(
+                    $"/api/inventario/mermas/motivos/{idEditando.Value}", request);
+                mensaje = "Motivo actualizado correctamente.";
+            }
+            else
+            {
+                await Api.PostAsync<UpsertMotivoMermaRequest, MotivoMermaDto>(
+                    "/api/inventario/mermas/motivos", request);
+                mensaje = "Motivo creado correctamente.";
+            }
+
+            form = null;
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task Desactivar(MotivoMermaDto motivo)
+    {
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/inventario/mermas/motivos/{motivo.Id}");
+            mensaje = $"Motivo {motivo.Codigo} desactivado.";
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public sealed class MotivoForm
+    {
+        public string Codigo { get; set; } = string.Empty;
+        public string Nombre { get; set; } = string.Empty;
+        public string? Descripcion { get; set; }
+        public int Orden { get; set; }
+        public bool Activo { get; set; } = true;
+    }
+}

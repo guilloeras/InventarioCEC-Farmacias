@@ -1,0 +1,243 @@
+@page "/login"
+@layout LoginLayout
+@using System.ComponentModel.DataAnnotations
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject IAparienciaService Apariencia
+
+<PageTitle>Login - @Apariencia.Actual.NombreAplicacion</PageTitle>
+
+<div class="login-container">
+    <div class="login-card">
+        <div class="login-tema">
+            <TemaToggle Clase="btn-tema-login" />
+        </div>
+        <div class="login-brand">
+            @if (!string.IsNullOrWhiteSpace(Apariencia.Actual.LogoUrl))
+            {
+                <img src="@Apariencia.Actual.LogoUrl" alt="" class="login-logo" />
+            }
+            else
+            {
+                <span class="login-logo login-logo-generico" aria-hidden="true"></span>
+            }
+            <h2>@Apariencia.Actual.NombreAplicacion</h2>
+        </div>
+        <h3>Iniciar Sesión</h3>
+
+        <EditForm Model="loginModel" OnValidSubmit="HandleLogin" FormName="loginForm">
+            <DataAnnotationsValidator />
+
+            <div class="form-group">
+                <label>Usuario</label>
+                <InputText @bind-Value="loginModel.NombreUsuario" class="form-control" />
+                <ValidationMessage For="() => loginModel.NombreUsuario" />
+            </div>
+
+            <div class="form-group">
+                <label>Contraseña</label>
+                <InputText @bind-Value="loginModel.Password" type="password" class="form-control" />
+                <ValidationMessage For="() => loginModel.Password" />
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="error-message">@errorMessage</div>
+            }
+
+            <button type="submit" class="btn-login" disabled="@isLoading">
+                @(isLoading ? "Ingresando..." : "Ingresar")
+            </button>
+        </EditForm>
+    </div>
+</div>
+
+<style>
+    .login-container {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        padding: 1.5rem;
+        background: linear-gradient(135deg, color-mix(in srgb, var(--inv-accent) 20%, var(--inv-bg)) 0%, var(--inv-bg) 100%);
+    }
+    .login-card {
+        background: var(--inv-surface);
+        color: var(--inv-text);
+        padding: 2rem;
+        border: 1px solid var(--inv-border);
+        border-radius: var(--inv-radius);
+        box-shadow: 0 12px 32px color-mix(in srgb, var(--inv-text) 12%, transparent);
+        width: 100%;
+        max-width: 400px;
+    }
+    .login-tema {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: 0.75rem;
+    }
+    .btn-tema-login {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        padding: 0.35rem 0.6rem;
+        color: var(--inv-text);
+        background: var(--inv-surface);
+        border: 1px solid var(--inv-border);
+        border-radius: var(--inv-radius-sm);
+        cursor: pointer;
+        font-size: 0.85rem;
+        white-space: nowrap;
+    }
+    .btn-tema-login:hover, .btn-tema-login:focus {
+        color: var(--inv-accent);
+        background: var(--inv-accent-soft);
+        border-color: var(--inv-accent);
+    }
+    .login-brand {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+    }
+    .login-logo {
+        max-height: 2.5rem;
+        max-width: 4rem;
+        object-fit: contain;
+    }
+    .login-logo-generico {
+        display: inline-block;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 6px;
+        background: linear-gradient(135deg, var(--inv-accent) 0%, color-mix(in srgb, var(--inv-accent) 65%, #7c3aed) 100%);
+    }
+    .login-card h2 {
+        text-align: center;
+        color: var(--inv-text);
+        margin-bottom: 0.5rem;
+        font-size: 1.35rem;
+    }
+    .login-card h3 {
+        text-align: center;
+        color: var(--inv-muted);
+        margin-bottom: 1.5rem;
+        font-weight: normal;
+        font-size: 1rem;
+    }
+    .form-group {
+        margin-bottom: 1rem;
+    }
+    .form-group label {
+        display: block;
+        margin-bottom: 0.5rem;
+        color: var(--inv-text);
+        font-weight: 500;
+    }
+    .form-control {
+        width: 100%;
+        padding: 0.5rem;
+        border: 1px solid var(--inv-border-strong);
+        border-radius: var(--inv-radius-sm);
+        background: var(--inv-surface);
+        color: var(--inv-text);
+        box-sizing: border-box;
+    }
+    .btn-login {
+        width: 100%;
+        padding: 0.75rem;
+        background: var(--inv-accent);
+        color: var(--inv-on-accent);
+        border: none;
+        border-radius: var(--inv-radius-sm);
+        cursor: pointer;
+        font-size: 1rem;
+    }
+    .btn-login:hover {
+        background: var(--inv-accent-hover);
+    }
+    .btn-login:disabled {
+        background: var(--inv-border-strong);
+        cursor: not-allowed;
+    }
+    .error-message {
+        color: #dc3545;
+        margin-bottom: 1rem;
+        text-align: center;
+    }
+</style>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await Apariencia.CargarAsync();
+    }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private LoginModel loginModel = new();
+    private string errorMessage = string.Empty;
+    private bool isLoading = false;
+
+    private async Task HandleLogin()
+    {
+        isLoading = true;
+        errorMessage = string.Empty;
+
+        try
+        {
+            var result = await JS.InvokeAsync<LoginResult>(
+                "inventarioAuth.login",
+                "/auth/login",
+                loginModel.NombreUsuario,
+                loginModel.Password);
+
+            if (result.Ok)
+            {
+                Navigation.NavigateTo(DestinoSeguro(ReturnUrl), forceLoad: true);
+                return;
+            }
+
+            errorMessage = result.Status switch
+            {
+                400 => "Revise los datos: el usuario y la contraseña son obligatorios (mínimo 3 y 12 caracteres, respectivamente).",
+                401 => "Usuario o contraseña incorrectos",
+                502 => "No se pudo contactar la API de inventario. Intente nuevamente.",
+                0 => "No se pudo contactar el servidor. Recargue la página e intente nuevamente.",
+                _ => $"No se pudo iniciar sesión (código {result.Status}). Intente nuevamente."
+            };
+        }
+        catch (Exception)
+        {
+            errorMessage = "No se pudo iniciar sesión.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string DestinoSeguro(string? returnUrl) =>
+        !string.IsNullOrWhiteSpace(returnUrl)
+        && returnUrl.StartsWith('/')
+        && !returnUrl.StartsWith("//", StringComparison.Ordinal)
+            ? returnUrl
+            : "/";
+
+    public class LoginModel
+    {
+        [Required(ErrorMessage = "El usuario es obligatorio.")]
+        public string NombreUsuario { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "La contraseña es obligatoria.")]
+        public string Password { get; set; } = string.Empty;
+    }
+
+    public class LoginResult
+    {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+    }
+}

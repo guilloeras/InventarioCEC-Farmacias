@@ -1,0 +1,64 @@
+@inject IJSRuntime JS
+@inject IAparienciaService Apariencia
+
+@* Un clic alterna claro/oscuro para este navegador sin permisos ni recarga. *@
+<button type="button" class="@Clase" @onclick="Alternar" title="@Titulo" aria-label="@Titulo">
+    <i class="bi @Icono" aria-hidden="true"></i>
+    <span class="texto-tema">@Etiqueta</span>
+</button>
+
+@code {
+    [Parameter]
+    public string Clase { get; set; } = "btn btn-sm btn-outline-secondary";
+
+    private bool oscuro;
+    private string Titulo => oscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro";
+    private string Etiqueta => oscuro ? "Cambiar a claro" : "Cambiar a oscuro";
+    private string Icono => oscuro ? "bi-sun" : "bi-moon-stars";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var activo = await AplicarAsync(Apariencia.Actual.TemaCss);
+        if (activo != oscuro)
+        {
+            oscuro = activo;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Alternar()
+    {
+        var nuevo = oscuro ? "light" : "dark";
+        await JS.InvokeVoidAsync("inventarioTema.guardar", nuevo);
+        oscuro = await AplicarAsync(nuevo);
+    }
+
+    private async Task<bool> AplicarAsync(string temaGlobal)
+    {
+        try
+        {
+            var efectivo = await JS.InvokeAsync<string>("inventarioTema.aplicar", temaGlobal);
+            if (string.Equals(efectivo, "dark", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(efectivo, "light", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // Respuesta inesperada del navegador: conservar el tema global.
+            return string.Equals(temaGlobal, "dark", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JSException)
+        {
+            return string.Equals(temaGlobal, "dark", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}

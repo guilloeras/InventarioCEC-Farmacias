@@ -1,0 +1,87 @@
+@using System.Globalization
+
+<div class="inv-card dashboard-chart-card">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>@Title</span>
+        @if (!string.IsNullOrWhiteSpace(Subtitle))
+        {
+            <small class="inv-sheet-meta">@Subtitle</small>
+        }
+    </div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="alert alert-warning py-2 px-3 mb-0 small">@Error</div>
+        }
+        else if (Total <= 0)
+        {
+            <div class="inv-empty py-4">@EmptyMessage</div>
+        }
+        else
+        {
+            <div class="inv-donut-layout">
+                <div class="inv-donut-wrap">
+                    <svg class="inv-donut" viewBox="0 0 120 120" role="img" aria-label="@Title">
+                        <circle class="inv-donut-bg" cx="60" cy="60" r="42" />
+                        @for (var i = 0; i < Segments.Count; i++)
+                        {
+                            var segmento = Segments[i];
+                            if (segmento.Value <= 0)
+                            {
+                                continue;
+                            }
+                            var longitud = Longitud(segmento.Value);
+                            <circle cx="60"
+                                    cy="60"
+                                    r="42"
+                                    stroke="@segmento.Color"
+                                    stroke-dasharray="@($"{Formato(longitud)} {Formato(Circunferencia - longitud)}")"
+                                    stroke-dashoffset="@Desplazamiento(i)"
+                                    transform="rotate(-90 60 60)" />
+                        }
+                    </svg>
+                    <div class="inv-donut-center">
+                        <strong>@CenterValue</strong>
+                        <span>@CenterLabel</span>
+                    </div>
+                </div>
+                <div class="inv-donut-legend">
+                    @foreach (var segmento in Segments)
+                    {
+                        <div class="inv-donut-legend-row">
+                            <span class="inv-donut-dot" style="background-color: @segmento.Color"></span>
+                            <span class="inv-donut-legend-label" title="@segmento.Label">@segmento.Label</span>
+                            <span class="inv-donut-legend-value">@segmento.DisplayValue</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private const double Radio = 42;
+    private static readonly double Circunferencia = 2 * Math.PI * Radio;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public IReadOnlyList<DashboardDonutSegment> Segments { get; set; } = [];
+    [Parameter] public string CenterValue { get; set; } = string.Empty;
+    [Parameter] public string CenterLabel { get; set; } = string.Empty;
+    [Parameter] public string EmptyMessage { get; set; } = "Sin datos disponibles.";
+    [Parameter] public string? Error { get; set; }
+
+    private double Total => Segments.Sum(x => Math.Max(0, x.Value));
+
+    private double Longitud(double valor) => Total <= 0 ? 0 : valor / Total * Circunferencia;
+
+    private string Desplazamiento(int indice)
+    {
+        var previo = Segments.Take(indice).Sum(x => Math.Max(0, x.Value));
+        var offset = Total <= 0 ? 0 : -(previo / Total * Circunferencia);
+        return Formato(offset);
+    }
+
+    private static string Formato(double valor) => valor.ToString("0.###", CultureInfo.InvariantCulture);
+}

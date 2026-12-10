@@ -1,0 +1,347 @@
+@page "/admin/apariencia"
+@attribute [Authorize(Policy = PermisosWeb.AparienciaAdministrar)]
+@inject IApiClient Api
+@inject IAparienciaService AparienciaServicio
+
+<PageTitle>Apariencia</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Apariencia</h1>
+    <span class="text-muted small">Logo, colores y tema de toda la aplicación</span>
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card mb-4">
+                <div class="card-header">Identidad</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label" for="aparienciaNombre">Nombre de la aplicación</label>
+                            <input id="aparienciaNombre" class="form-control" maxlength="80" required @bind="form.NombreAplicacion" />
+                            <div class="form-text">Se muestra en la barra lateral y en la pantalla de login.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="aparienciaTema">Tema</label>
+                            <select id="aparienciaTema" class="form-select" @bind="form.Tema">
+                                <option value="Claro">Claro</option>
+                                <option value="Oscuro">Oscuro</option>
+                                <option value="Automatico">Automático (según el sistema)</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="aparienciaArchivo">Logo desde el equipo</label>
+                            <InputFile id="aparienciaArchivo" class="form-control"
+                                       accept="image/png,image/jpeg,image/gif,image/webp"
+                                       OnChange="SubirLogo" disabled="@(guardando || subiendo)" />
+                            <div class="form-text">PNG, JPEG, GIF o WebP de hasta 2 MB. El archivo se guarda en la aplicación; no depende del equipo donde estés.</div>
+                            @if (logoSubido)
+                            {
+                                <div class="d-flex align-items-center gap-2 mt-2">
+                                    <span class="badge text-bg-success">Logo subido: @logoNombre</span>
+                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                            @onclick="QuitarLogo" disabled="@(guardando || subiendo)">
+                                        Quitar logo
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="aparienciaLogo">O URL del logo</label>
+                            <input id="aparienciaLogo" class="form-control" maxlength="500" @bind="form.LogoUrl"
+                                   placeholder="https://ejemplo.com/logo.png o /logo.png" />
+                            <div class="form-text">Si escribés una URL, reemplaza al archivo subido. Vacío usa el icono por defecto.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">Paleta clara</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4"><label class="form-label">Acento</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorAcentoClaro" /></div>
+                        <div class="col-md-4"><label class="form-label">Fondo</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorFondoClaro" /></div>
+                        <div class="col-md-4"><label class="form-label">Superficie</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorSuperficieClaro" /></div>
+                        <div class="col-md-4"><label class="form-label">Texto</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorTextoClaro" /></div>
+                        <div class="col-md-4"><label class="form-label">Bordes</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorBordeClaro" /></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">Paleta oscura</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4"><label class="form-label">Acento</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorAcentoOscuro" /></div>
+                        <div class="col-md-4"><label class="form-label">Fondo</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorFondoOscuro" /></div>
+                        <div class="col-md-4"><label class="form-label">Superficie</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorSuperficieOscuro" /></div>
+                        <div class="col-md-4"><label class="form-label">Texto</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorTextoOscuro" /></div>
+                        <div class="col-md-4"><label class="form-label">Bordes</label><input type="color" class="form-control form-control-color w-100" @bind="form.ColorBordeOscuro" /></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 mb-4">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@(guardando || subiendo)">
+                    @(guardando ? "Guardando..." : "Guardar cambios")
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="Restablecer" disabled="@(guardando || subiendo)">Restablecer valores por defecto</button>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card mb-4">
+                <div class="card-header">Vista previa</div>
+                <div class="card-body">
+                    <div class="inv-preview p-3 rounded-3"
+                         style="--inv-accent: @form.ColorAcentoClaro; --inv-bg: @form.ColorFondoClaro; --inv-surface: @form.ColorSuperficieClaro; --inv-text: @form.ColorTextoClaro; --inv-border: @form.ColorBordeClaro;">
+                        <div class="d-flex align-items-center gap-2 mb-3">
+                            @if (!string.IsNullOrWhiteSpace(form.LogoUrl))
+                            {
+                                <img src="@form.LogoUrl" alt="" class="inv-preview-logo" />
+                            }
+                            else
+                            {
+                                <span class="inv-preview-logo inv-preview-logo-generico" aria-hidden="true"></span>
+                            }
+                            <strong>@form.NombreAplicacion</strong>
+                        </div>
+                        <p class="small mb-2">Texto de ejemplo sobre la superficie configurada.</p>
+                        <button class="btn btn-primary btn-sm" type="button">Botón principal</button>
+                        <button class="btn btn-outline-primary btn-sm ms-2" type="button">Secundario</button>
+                    </div>
+                    <div class="inv-preview inv-preview-oscuro p-3 rounded-3 mt-3"
+                         style="--inv-accent: @form.ColorAcentoOscuro; --inv-bg: @form.ColorFondoOscuro; --inv-surface: @form.ColorSuperficieOscuro; --inv-text: @form.ColorTextoOscuro; --inv-border: @form.ColorBordeOscuro;">
+                        <strong>@form.NombreAplicacion</strong>
+                        <p class="small mb-2">Vista de la paleta oscura.</p>
+                        <button class="btn btn-primary btn-sm" type="button">Botón principal</button>
+                    </div>
+                </div>
+            </div>
+            <div class="alert alert-light border small mb-0">
+                Los cambios se aplican de inmediato en esta sesión. Las demás sesiones reflejan la nueva apariencia al recargar la página.
+                El tema <strong>Automático</strong> sigue la preferencia clara/oscura del sistema operativo.
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .inv-preview {
+        background: var(--inv-bg);
+        color: var(--inv-text);
+        border: 1px solid var(--inv-border);
+    }
+
+    .inv-preview .btn-primary {
+        color: #ffffff;
+        background: var(--inv-accent);
+        border-color: var(--inv-accent);
+    }
+
+    .inv-preview .btn-outline-primary {
+        color: var(--inv-accent);
+        border-color: var(--inv-accent);
+    }
+
+    .inv-preview-logo {
+        max-height: 1.75rem;
+        max-width: 3rem;
+        object-fit: contain;
+    }
+
+    .inv-preview-logo-generico {
+        display: inline-block;
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 4px;
+        background: var(--inv-accent);
+    }
+
+    .inv-preview-oscuro .btn-primary {
+        color: #0f172a;
+    }
+</style>
+
+@code {
+    private const long TamanoMaximoLogo = 2 * 1024 * 1024;
+
+    private UpsertAparienciaRequest form = new();
+    private bool cargando = true;
+    private bool guardando;
+    private bool subiendo;
+    private bool logoSubido;
+    private string? logoNombre;
+    private string? error;
+    private string? mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var configuracion = await Api.GetAsync<AparienciaDto>("/api/apariencia");
+            AplicarConfiguracion(configuracion ?? AparienciaDto.PorDefecto());
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            form = ARequest(AparienciaServicio.Actual);
+            logoSubido = AparienciaServicio.Actual.LogoSubido;
+            logoNombre = AparienciaServicio.Actual.LogoNombre;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void AplicarConfiguracion(AparienciaDto configuracion)
+    {
+        form = ARequest(configuracion);
+        logoSubido = configuracion.LogoSubido;
+        logoNombre = configuracion.LogoNombre;
+        AparienciaServicio.Aplicar(configuracion);
+        error = null;
+    }
+
+    private static UpsertAparienciaRequest ARequest(AparienciaDto configuracion) => new()
+    {
+        NombreAplicacion = configuracion.NombreAplicacion,
+        LogoUrl = configuracion.LogoUrl,
+        Tema = configuracion.Tema,
+        ColorAcentoClaro = configuracion.ColorAcentoClaro,
+        ColorFondoClaro = configuracion.ColorFondoClaro,
+        ColorSuperficieClaro = configuracion.ColorSuperficieClaro,
+        ColorTextoClaro = configuracion.ColorTextoClaro,
+        ColorBordeClaro = configuracion.ColorBordeClaro,
+        ColorAcentoOscuro = configuracion.ColorAcentoOscuro,
+        ColorFondoOscuro = configuracion.ColorFondoOscuro,
+        ColorSuperficieOscuro = configuracion.ColorSuperficieOscuro,
+        ColorTextoOscuro = configuracion.ColorTextoOscuro,
+        ColorBordeOscuro = configuracion.ColorBordeOscuro
+    };
+
+    private void Restablecer()
+    {
+        form = ARequest(AparienciaDto.PorDefecto());
+        logoSubido = false;
+        logoNombre = null;
+        error = null;
+        mensaje = null;
+    }
+
+    private async Task SubirLogo(InputFileChangeEventArgs e)
+    {
+        var archivo = e.File;
+        if (archivo is null)
+        {
+            return;
+        }
+
+        subiendo = true;
+        error = null;
+        mensaje = null;
+
+        try
+        {
+            if (archivo.Size > TamanoMaximoLogo)
+            {
+                throw new InvalidOperationException("El logo no puede superar los 2 MB.");
+            }
+
+            using var flujo = archivo.OpenReadStream(TamanoMaximoLogo);
+            using var contenido = new MultipartFormDataContent();
+            using var parte = new StreamContent(flujo);
+            contenido.Add(parte, "archivo", archivo.Name);
+
+            var actualizado = await Api.PostAsync<AparienciaDto>("/api/apariencia/logo", contenido);
+            if (actualizado is not null)
+            {
+                AplicarConfiguracion(actualizado);
+                mensaje = $"Logo '{archivo.Name}' subido correctamente.";
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            subiendo = false;
+        }
+    }
+
+    private async Task QuitarLogo()
+    {
+        subiendo = true;
+        error = null;
+        mensaje = null;
+
+        try
+        {
+            await Api.DeleteAsync("/api/apariencia/logo");
+            var configuracion = await Api.GetAsync<AparienciaDto>("/api/apariencia");
+            if (configuracion is not null)
+            {
+                AplicarConfiguracion(configuracion);
+            }
+
+            mensaje = "Logo eliminado.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            subiendo = false;
+        }
+    }
+
+    private async Task Guardar()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.NombreAplicacion))
+            {
+                throw new InvalidOperationException("El nombre de la aplicación es obligatorio.");
+            }
+
+            var actualizado = await Api.PutAsync<UpsertAparienciaRequest, AparienciaDto>("/api/apariencia", form);
+            if (actualizado is not null)
+            {
+                AplicarConfiguracion(actualizado);
+            }
+
+            mensaje = "Apariencia guardada correctamente.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+}

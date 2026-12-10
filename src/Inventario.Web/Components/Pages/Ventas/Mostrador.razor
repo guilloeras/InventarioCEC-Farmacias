@@ -1,0 +1,349 @@
+@page "/ventas"
+@attribute [Authorize(Policy = PermisosWeb.OperacionInventario)]
+@inject IApiClient Api
+@inject IAparienciaService Apariencia
+@inject IJSRuntime JS
+
+<PageTitle>Ventas / Mostrador</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Ventas / Mostrador</h1>
+    <a class="btn btn-outline-primary no-imprimir" href="/inventario">Volver a stock</a>
+</div>
+
+<div class="alert alert-info no-imprimir">
+    La venta descuenta el stock por FEFO y deja constancia en el kardex. El precio y el total son
+    informativos en esta fase: aún no se persiste una venta con cliente, impuestos ni forma de pago.
+</div>
+
+@if (mensaje is not null)
+{
+    <div class="alert alert-success no-imprimir">@mensaje</div>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger no-imprimir">@error</div>
+}
+
+@if (resultado is not null)
+{
+    <div class="card mb-4 recibo-venta">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Recibo de venta @resultado.Referencia</span>
+            <button class="btn btn-sm btn-outline-primary no-imprimir" @onclick="Imprimir">Imprimir recibo</button>
+        </div>
+        <div class="card-body">
+            <p class="recibo-empresa">@Apariencia.Actual.NombreAplicacion</p>
+            <p>Sucursal: @NombreSucursal(resultado.SucursalId) | Fecha: @resultado.FechaMovimiento.LocalDateTime</p>
+            <p>Artículo: @NombreArticulo(resultado.ArticuloId) | Cantidad: @resultado.CantidadSolicitada</p>
+            <p>Precio unitario (informativo): @(precioVenta.ToString("N2")) | Total de venta (informativo): @((precioVenta * resultado.CantidadSolicitada).ToString("N2"))</p>
+            <p>Costo de inventario: @resultado.CostoTotal.ToString("N2")</p>
+
+            <h5>Lotes descontados por FEFO</h5>
+            <table class="table table-sm">
+                <thead>
+                    <tr>
+                        <th>Lote</th>
+                        <th>Vence</th>
+                        <th>Cantidad</th>
+                        <th>Costo unitario</th>
+                        <th>Saldo anterior</th>
+                        <th>Saldo posterior</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var movimiento in resultado.Movimientos)
+                    {
+                        <tr>
+                            <td>@movimiento.CodigoLote</td>
+                            <td>@movimiento.FechaVencimiento</td>
+                            <td>@movimiento.Cantidad</td>
+                            <td>@movimiento.CostoUnitario.ToString("N2")</td>
+                            <td>@movimiento.SaldoAnterior</td>
+                            <td>@movimiento.SaldoPosterior</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <button class="btn btn-primary no-imprimir" @onclick="Nuevo">Registrar otra venta</button>
+        </div>
+    </div>
+}
+
+@if (form is not null)
+{
+    <div class="card">
+        <div class="card-header">Datos de la venta</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Sucursal</label>
+                    <select class="form-select" @bind="form.SucursalId" @bind:after="CargarDatosArticulo">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var sucursal in sucursales)
+                        {
+                            <option value="@sucursal.Id">@sucursal.Codigo - @sucursal.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Artículo</label>
+                    <select class="form-select" @bind="form.ArticuloId" @bind:after="CargarDatosArticulo">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var articulo in articulos)
+                        {
+                            <option value="@articulo.Id">@articulo.Codigo - @articulo.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Cantidad</label>
+                    <input type="number" class="form-control" @bind="form.Cantidad" min="1" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Precio unitario</label>
+                    <input type="number" class="form-control" @bind="form.PrecioUnitario" min="0" step="0.01" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">N.º de ticket / referencia</label>
+                    <input class="form-control" @bind="form.Referencia" maxlength="100" />
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label">Observación</label>
+                    <input class="form-control" @bind="form.Observacion" maxlength="500" />
+                </div>
+            </div>
+
+            @if (form.SucursalId > 0 && form.ArticuloId > 0)
+            {
+                @if (cargandoDatos)
+                {
+                    <p class="mt-3 mb-0 text-muted">Cargando stock y precios...</p>
+                }
+                else
+                {
+                    <div class="alert alert-secondary mt-3 mb-0">
+                        Disponible: <strong>@stockDisponible</strong> |
+                        Precio mínimo: <strong>@(precioMinimo?.ToString("N2") ?? "—")</strong> |
+                        Modo de precios: <strong>@modoPrecios</strong>
+                    </div>
+
+                    @if (lotes.Count == 0)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0">No hay lotes con stock vigente para esa sucursal y artículo.</div>
+                    }
+                    else
+                    {
+                        <h5 class="mt-3">Lotes disponibles (FEFO)</h5>
+                        <table class="table table-sm align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Lote</th>
+                                    <th>Vence</th>
+                                    <th>Disponible</th>
+                                    <th>Costo unitario</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var lote in lotes)
+                                {
+                                    <tr>
+                                        <td>@lote.CodigoLote</td>
+                                        <td>@lote.FechaVencimiento</td>
+                                        <td>@lote.StockDisponible</td>
+                                        <td>@lote.CostoUnitario.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                }
+            }
+
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Registrar" disabled="@guardando">
+                    @(guardando ? "Registrando..." : "Registrar venta")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<SucursalDto> sucursales = [];
+    private List<ArticuloDto> articulos = [];
+    private List<StockLoteDto> lotes = [];
+    private VentaForm? form;
+    private SalidaFefoResultado? resultado;
+    private int stockDisponible;
+    private decimal? precioMinimo;
+    private decimal precioVenta;
+    private string modoPrecios = "Manual";
+    private bool cargandoDatos;
+    private bool guardando;
+    private string? error;
+    private string? mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales = await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? [];
+            var paginaArticulos = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos = paginaArticulos?.Items ?? [];
+            Nuevo();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void Nuevo()
+    {
+        form = new VentaForm { Referencia = GenerarReferencia() };
+        resultado = null;
+        lotes = [];
+        stockDisponible = 0;
+        precioMinimo = null;
+        precioVenta = 0;
+        modoPrecios = "Manual";
+        error = null;
+        mensaje = null;
+    }
+
+    private async Task CargarDatosArticulo()
+    {
+        lotes = [];
+        stockDisponible = 0;
+        precioMinimo = null;
+        precioVenta = 0;
+        modoPrecios = "Manual";
+
+        if (form is null || form.SucursalId <= 0 || form.ArticuloId <= 0)
+        {
+            return;
+        }
+
+        cargandoDatos = true;
+        error = null;
+        try
+        {
+            var paginaStock = await Api.GetAsync<PagedResult<StockLoteDto>>(
+                $"/api/inventario/stock?sucursalId={form.SucursalId}&articuloId={form.ArticuloId}&soloConStock=true&pageSize=200");
+            lotes = paginaStock?.Items ?? [];
+            stockDisponible = lotes.Sum(x => x.StockDisponible);
+
+            var paginaPrecios = await Api.GetAsync<PagedResult<PrecioSucursalDto>>(
+                $"/api/precios?sucursalId={form.SucursalId}&activo=true&pageSize=500");
+            var precioActivo = paginaPrecios?.Items.FirstOrDefault(x => x.ArticuloId == form.ArticuloId);
+
+            var sugerido = await Api.GetAsync<PrecioSugeridoDto>(
+                $"/api/precios/sugerido?sucursalId={form.SucursalId}&articuloId={form.ArticuloId}");
+
+            modoPrecios = sugerido?.Modo ?? "Manual";
+            if (precioActivo is not null)
+            {
+                precioVenta = precioActivo.PrecioVenta;
+                precioMinimo = precioActivo.PrecioMinimo ?? sugerido?.PrecioMinimo;
+            }
+            else if (sugerido is not null)
+            {
+                precioVenta = sugerido.PrecioVenta;
+                precioMinimo = sugerido.PrecioMinimo;
+            }
+
+            form.PrecioUnitario = precioVenta;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            lotes = [];
+            stockDisponible = 0;
+        }
+        finally
+        {
+            cargandoDatos = false;
+        }
+    }
+
+    private async Task Registrar()
+    {
+        if (form is null)
+        {
+            return;
+        }
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (form.SucursalId <= 0 || form.ArticuloId <= 0)
+                throw new InvalidOperationException("Seleccione sucursal y artículo.");
+
+            if (form.Cantidad <= 0)
+                throw new InvalidOperationException("La cantidad debe ser mayor que cero.");
+
+            if (stockDisponible > 0 && form.Cantidad > stockDisponible)
+                throw new InvalidOperationException($"Stock disponible insuficiente. Hay {stockDisponible} unidades vigentes.");
+
+            if (form.PrecioUnitario < 0)
+                throw new InvalidOperationException("El precio unitario no puede ser negativo.");
+
+            if (precioMinimo is decimal minimo && form.PrecioUnitario < minimo)
+                throw new InvalidOperationException($"El precio unitario no puede ser menor que el precio mínimo ({minimo:N2}).");
+
+            if (string.IsNullOrWhiteSpace(form.Referencia))
+            {
+                form.Referencia = GenerarReferencia();
+            }
+
+            var request = new SalidaFefoRequest
+            {
+                SucursalId = form.SucursalId,
+                ArticuloId = form.ArticuloId,
+                Cantidad = form.Cantidad,
+                Referencia = form.Referencia.Trim(),
+                Observacion = form.Observacion
+            };
+
+            resultado = await Api.PostAsync<SalidaFefoRequest, SalidaFefoResultado>("/api/inventario/salidas-fefo", request);
+            precioVenta = form.PrecioUnitario;
+            mensaje = "Venta registrada correctamente.";
+            form = null;
+            lotes = [];
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task Imprimir()
+    {
+        await JS.InvokeVoidAsync("window.print");
+    }
+
+    private static string GenerarReferencia() =>
+        $"VENTA-{DateTime.Now:yyyyMMddHHmmss}-{Guid.NewGuid():N}";
+
+    private string NombreArticulo(int id) => articulos.FirstOrDefault(x => x.Id == id)?.Nombre ?? $"Artículo {id}";
+
+    private string NombreSucursal(int id) => sucursales.FirstOrDefault(x => x.Id == id)?.Nombre ?? $"Sucursal {id}";
+
+    public sealed class VentaForm
+    {
+        public int SucursalId { get; set; }
+        public int ArticuloId { get; set; }
+        public int Cantidad { get; set; } = 1;
+        public decimal PrecioUnitario { get; set; }
+        public string? Referencia { get; set; }
+        public string? Observacion { get; set; }
+    }
+}

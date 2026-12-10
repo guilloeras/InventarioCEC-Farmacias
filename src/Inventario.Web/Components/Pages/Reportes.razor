@@ -1,0 +1,140 @@
+@page "/reportes"
+@attribute [Authorize]
+@inject IApiClient Api
+
+<PageTitle>Reportes</PageTitle>
+
+<h1>Reportes</h1>
+
+<div class="mb-3">
+    <button class="btn btn-primary" @onclick="CargarValoracion" disabled="@cargando">Valoración de Inventario</button>
+    <button class="btn btn-secondary" @onclick="CargarAntiguedad" disabled="@cargando">Antigüedad de Vencimientos</button>
+</div>
+
+@if (cargando)
+{
+    <p>Cargando...</p>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (valoracion is not null)
+{
+    <h3>Valoración de Inventario</h3>
+    <p>Generado: @valoracion.GeneradoEn.LocalDateTime</p>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Sucursal</th>
+                <th>Tipo</th>
+                <th>Artículos</th>
+                <th>Lotes</th>
+                <th>Unidades</th>
+                <th>Valor Costo</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var s in valoracion.Sucursales)
+            {
+                <tr>
+                    <td>@s.SucursalCodigo - @s.SucursalNombre</td>
+                    <td>@s.TipoSucursal</td>
+                    <td>@s.Articulos</td>
+                    <td>@s.Lotes</td>
+                    <td>@s.Unidades</td>
+                    <td>@s.ValorCosto.ToString("N2")</td>
+                </tr>
+            }
+        </tbody>
+        <tfoot>
+            <tr>
+                <th colspan="4">Total</th>
+                <th>@valoracion.TotalUnidades</th>
+                <th>@valoracion.ValorCostoTotal.ToString("N2")</th>
+            </tr>
+        </tfoot>
+    </table>
+}
+
+@if (antiguedad is not null)
+{
+    <h3>Antigüedad de Vencimientos</h3>
+    <p>Fecha corte: @antiguedad.FechaCorte | Generado: @antiguedad.GeneradoEn.LocalDateTime</p>
+    <div class="table-responsive">
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Sucursal</th>
+                    <th>Vencido</th>
+                    <th>0-30 días</th>
+                    <th>31-60 días</th>
+                    <th>61-90 días</th>
+                    <th>91-180 días</th>
+                    <th>&gt;180 días</th>
+                    <th>Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var s in antiguedad.Sucursales)
+                {
+                    <tr>
+                        <td>@s.SucursalCodigo</td>
+                        <td>@s.VencidoUnidades (@s.VencidoValor.ToString("N2"))</td>
+                        <td>@s.Dias0a30Unidades (@s.Dias0a30Valor.ToString("N2"))</td>
+                        <td>@s.Dias31a60Unidades (@s.Dias31a60Valor.ToString("N2"))</td>
+                        <td>@s.Dias61a90Unidades (@s.Dias61a90Valor.ToString("N2"))</td>
+                        <td>@s.Dias91a180Unidades (@s.Dias91a180Valor.ToString("N2"))</td>
+                        <td>@s.MasDe180Unidades (@s.MasDe180Valor.ToString("N2"))</td>
+                        <td>@s.TotalUnidades (@s.TotalValor.ToString("N2"))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private ValoracionInventarioDto? valoracion;
+    private AntiguedadVencimientoDto? antiguedad;
+    private bool cargando;
+    private string? error;
+
+    private async Task CargarValoracion()
+    {
+        await Cargar(async () =>
+        {
+            valoracion = await Api.GetAsync<ValoracionInventarioDto>("/api/reportes/valoracion-inventario");
+            antiguedad = null;
+        });
+    }
+
+    private async Task CargarAntiguedad()
+    {
+        await Cargar(async () =>
+        {
+            antiguedad = await Api.GetAsync<AntiguedadVencimientoDto>("/api/reportes/antiguedad-vencimientos");
+            valoracion = null;
+        });
+    }
+
+    private async Task Cargar(Func<Task> accion)
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            await accion();
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo cargar el reporte: {ex.Message}";
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+}
