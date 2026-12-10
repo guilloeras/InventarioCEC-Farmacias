@@ -201,12 +201,38 @@ a, .btn-link {
     margin: 0 auto;
 }
 
-.reposicion-page .page-head {
+.page-head {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
     gap: 1rem;
     flex-wrap: wrap;
+    margin-bottom: 1rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid var(--inv-border);
+}
+
+.page-head h1 {
+    margin: 0;
+}
+
+.page-subtitle {
+    margin: 0.25rem 0 0;
+    color: var(--inv-muted);
+    font-size: 0.875rem;
+}
+
+.inv-form-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 1rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--inv-border);
+}
+
+.reposicion-page .page-head {
     margin-bottom: 1.25rem;
 }
 

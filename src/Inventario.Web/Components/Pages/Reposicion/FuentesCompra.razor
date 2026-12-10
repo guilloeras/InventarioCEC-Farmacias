@@ -34,25 +34,11 @@
         <div class="card-header">@(editando ? "Editar fuente de compra" : "Nueva fuente de compra")</div>
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label">Artículo</label>
-                    <select class="form-select" @bind="form.ArticuloId" disabled="@editando">
-                        <option value="0">Seleccione...</option>
-                        @foreach (var a in articulos)
-                        {
-                            <option value="@a.Id">@a.Codigo - @a.Nombre</option>
-                        }
-                    </select>
+                                <div class="col-md-6">
+                    <SearchSelect Label="Artículo" Options="OpcionesArticulos" Value="form.ArticuloId" ValueChanged="id => form.ArticuloId = id" Disabled="@editando" Placeholder="Seleccione..." SearchPlaceholder="Buscar artículo..." />
                 </div>
-                <div class="col-md-6">
-                    <label class="form-label">Proveedor</label>
-                    <select class="form-select" @bind="form.ProveedorId" disabled="@editando">
-                        <option value="0">Seleccione...</option>
-                        @foreach (var p in proveedores)
-                        {
-                            <option value="@p.Id">@p.Codigo - @p.Nombre</option>
-                        }
-                    </select>
+                                <div class="col-md-6">
+                    <SearchSelect Label="Proveedor" Options="OpcionesProveedores" Value="form.ProveedorId" ValueChanged="id => form.ProveedorId = id" Disabled="@editando" Placeholder="Seleccione..." SearchPlaceholder="Buscar proveedor..." />
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Código del proveedor</label>
@@ -85,9 +71,9 @@
                     </div>
                 </div>
             </div>
-            <div class="mt-3">
+            <div class="inv-form-actions">
                 <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</button>
-                <button class="btn btn-secondary ms-2" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+                <button class="btn btn-secondary" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
             </div>
         </div>
     </div>
@@ -205,6 +191,8 @@
 @code {
     private List<ArticuloProveedorDto> fuentes = [];
     private List<ArticuloDto> articulos = [];
+    private IReadOnlyList<SelectOption> OpcionesArticulos => articulos.Select(a => new SelectOption(a.Id, a.Codigo + " - " + a.Nombre)).ToList();
+    private IReadOnlyList<SelectOption> OpcionesProveedores => proveedores.Select(p => new SelectOption(p.Id, p.Codigo + " - " + p.Nombre)).ToList();
     private List<ProveedorDto> proveedores = [];
     private UpsertArticuloProveedorRequest form = new();
     private int filtroArticuloId;

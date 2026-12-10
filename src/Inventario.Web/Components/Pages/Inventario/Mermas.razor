@@ -48,14 +48,8 @@
                     </select>
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label">Artículo</label>
-                    <select class="form-select" @bind="form.ArticuloId" @bind:after="CargarLotes">
-                        <option value="0">Seleccione...</option>
-                        @foreach (var a in articulos)
-                        {
-                            <option value="@a.Id">@a.Codigo - @a.Nombre</option>
-                        }
-                    </select>
+                    <SearchSelect Label="Artículo" Options="OpcionesArticulos" Value="form.ArticuloId"
+                                  ValueChanged="OnArticuloChanged" Placeholder="Seleccione..." SearchPlaceholder="Buscar artículo..." />
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Lote</label>
@@ -100,8 +94,9 @@
                 <div class="alert alert-warning mt-3 mb-0">No hay lotes con stock para esa sucursal y artículo.</div>
             }
 
-            <div class="mt-3">
+            <div class="inv-form-actions">
                 <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Registrando..." : "Registrar merma")</button>
+                <button class="btn btn-outline-secondary" @onclick="Nueva" disabled="@guardando">Limpiar</button>
             </div>
         </div>
     </div>
@@ -118,6 +113,14 @@
     private bool guardando;
     private string? error;
     private string? mensaje;
+    private IReadOnlyList<SelectOption> OpcionesArticulos => articulos.Select(a => new SelectOption(a.Id, $"{a.Codigo} - {a.Nombre}")).ToList();
+
+    private async Task OnArticuloChanged(int id)
+    {
+        if (form is null) return;
+        form.ArticuloId = id;
+        await CargarLotes();
+    }
 
     protected override async Task OnInitializedAsync()
     {

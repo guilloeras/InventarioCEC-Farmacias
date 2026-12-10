@@ -432,6 +432,7 @@
     private static readonly string[] Estados = ["Borrador", "Ordenada", "Parcial", "Recibida", "CerradaCorta", "Cancelada"];
 
     private List<OrdenCompraDto> ordenes = [];
+    private IReadOnlyList<SelectOption> OpcionesProveedores => proveedores.Select(p => new SelectOption(p.Id, p.Codigo + " - " + p.Nombre)).ToList();
     private List<ArticuloDto> articulos = [];
     private List<ProveedorDto> proveedores = [];
     private List<SucursalDto> sucursales = [];

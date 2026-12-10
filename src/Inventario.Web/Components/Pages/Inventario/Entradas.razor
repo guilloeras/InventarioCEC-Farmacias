@@ -4,7 +4,12 @@
 
 <PageTitle>Entradas de compra</PageTitle>
 
-<h1>Entrada de compra</h1>
+<div class="page-head">
+    <div>
+        <h1>Entrada de compra</h1>
+        <p class="page-subtitle">Registra recepciones con lote, vencimiento y costo en Bodega Central.</p>
+    </div>
+</div>
 
 @if (mensaje is not null)
 {
@@ -105,13 +110,8 @@
                         {
                             <tr>
                                 <td>
-                                    <select class="form-select form-select-sm" @bind="linea.ArticuloId">
-                                        <option value="0">Seleccione...</option>
-                                        @foreach (var a in articulos)
-                                        {
-                                            <option value="@a.Id">@a.Codigo - @a.Nombre</option>
-                                        }
-                                    </select>
+                                    <SearchSelect Options="OpcionesArticulos" Value="linea.ArticuloId" ValueChanged="id => linea.ArticuloId = id"
+                                                  Placeholder="Seleccione..." SearchPlaceholder="Buscar artículo..." />
                                 </td>
                                 <td><input class="form-control form-control-sm" @bind="linea.CodigoLote" maxlength="60" /></td>
                                 <td><input type="date" class="form-control form-control-sm" @bind="linea.FechaFabricacion" /></td>
@@ -128,8 +128,9 @@
             </div>
             <button class="btn btn-outline-secondary btn-sm" @onclick="AgregarLinea">Agregar línea</button>
 
-            <div class="mt-3">
+            <div class="inv-form-actions">
                 <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Registrando..." : "Registrar entrada")</button>
+                <button class="btn btn-outline-secondary" @onclick="NuevaEntrada" disabled="@guardando">Limpiar</button>
             </div>
         </div>
     </div>
@@ -140,6 +141,7 @@
     private List<ArticuloDto> articulos = [];
     private EntradaForm? form;
     private EntradaCompraResultado? resultado;
+    private IReadOnlyList<SelectOption> OpcionesArticulos => articulos.Select(a => new SelectOption(a.Id, a.Codigo + " - " + a.Nombre)).ToList();
     private bool guardando;
     private string? error;
     private string? mensaje;

@@ -1,0 +1,60 @@
+<div>
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <label class="form-label" for="@SelectId">@Label</label>
+    }
+    <input class="form-control form-control-sm mb-1" @bind="filtro" @bind:event="oninput"
+           placeholder="@SearchPlaceholder" disabled="@Disabled" autocomplete="off" />
+    <select id="@SelectId" class="form-select" value="@Value" @onchange="OnChange" disabled="@Disabled">
+        <option value="0">@Placeholder</option>
+        @foreach (var option in Filtradas)
+        {
+            <option value="@option.Id">@option.Text</option>
+        }
+        @if (Value > 0 && !Filtradas.Any(o => o.Id == Value))
+        {
+            var selected = Options.FirstOrDefault(o => o.Id == Value);
+            if (selected is not null)
+            {
+                <option value="@selected.Id">@selected.Text</option>
+            }
+        }
+    </select>
+</div>
+
+@code {
+    private readonly string _id = $"ss-{Guid.NewGuid():N}";
+    private string filtro = string.Empty;
+
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public int Value { get; set; }
+    [Parameter] public EventCallback<int> ValueChanged { get; set; }
+    [Parameter] public IReadOnlyList<SelectOption> Options { get; set; } = [];
+    [Parameter] public string Placeholder { get; set; } = "Seleccione...";
+    [Parameter] public string SearchPlaceholder { get; set; } = "Buscar...";
+    [Parameter] public bool Disabled { get; set; }
+
+    private string SelectId => string.IsNullOrWhiteSpace(Id) ? _id : Id;
+
+    private IEnumerable<SelectOption> Filtradas
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(filtro))
+                return Options;
+
+            return Options.Where(o => o.Text.Contains(filtro, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private async Task OnChange(ChangeEventArgs args)
+    {
+        var nuevo = int.TryParse(args.Value?.ToString(), out var id) ? id : 0;
+        if (nuevo != Value)
+        {
+            Value = nuevo;
+            await ValueChanged.InvokeAsync(nuevo);
+        }
+    }
+}
