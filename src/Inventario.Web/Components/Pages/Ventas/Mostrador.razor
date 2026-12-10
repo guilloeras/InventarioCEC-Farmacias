@@ -6,9 +6,12 @@
 
 <PageTitle>Ventas / Mostrador</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h1>Ventas / Mostrador</h1>
-    <a class="btn btn-outline-primary no-imprimir" href="/inventario">Volver a stock</a>
+<div class="page-head no-imprimir">
+    <div>
+        <h1>Ventas / Mostrador</h1>
+        <p class="page-subtitle">Descuenta por FEFO y genera recibo informativo de venta.</p>
+    </div>
+    <a class="btn btn-outline-primary" href="/inventario">Volver a stock</a>
 </div>
 
 <div class="alert alert-info no-imprimir">
@@ -87,15 +90,8 @@
                         }
                     </select>
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label">Artículo</label>
-                    <select class="form-select" @bind="form.ArticuloId" @bind:after="CargarDatosArticulo">
-                        <option value="0">Seleccione...</option>
-                        @foreach (var articulo in articulos)
-                        {
-                            <option value="@articulo.Id">@articulo.Codigo - @articulo.Nombre</option>
-                        }
-                    </select>
+                                <div class="col-md-4">
+                    <SearchSelect Label="Artículo" Options="OpcionesArticulos" Value="form.ArticuloId" ValueChanged="OnArticuloChanged" Placeholder="Seleccione..." SearchPlaceholder="Buscar artículo..." />
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">Cantidad</label>
@@ -173,6 +169,14 @@
 @code {
     private List<SucursalDto> sucursales = [];
     private List<ArticuloDto> articulos = [];
+    private IReadOnlyList<SelectOption> OpcionesArticulos => articulos.Select(a => new SelectOption(a.Id, a.Codigo + " - " + a.Nombre)).ToList();
+
+    private async Task OnArticuloChanged(int id)
+    {
+        if (form is null) return;
+        form.ArticuloId = id;
+        await CargarDatosArticulo();
+    }
     private List<StockLoteDto> lotes = [];
     private VentaForm? form;
     private SalidaFefoResultado? resultado;

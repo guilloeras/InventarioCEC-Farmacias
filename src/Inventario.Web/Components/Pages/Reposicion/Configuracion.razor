@@ -87,9 +87,9 @@ else
                                     <label class="form-label">Días de seguridad</label>
                                     <input type="number" class="form-control" @bind="formGlobal.DiasSeguridad" />
                                 </div>
-                                <button class="btn btn-primary" @onclick="GuardarGlobal" disabled="@guardando">
-                                    @(guardando ? "Guardando..." : "Guardar configuración global")
-                                </button>
+                                <div class="inv-form-actions">
+                                <button class="btn btn-primary" @onclick="GuardarGlobal" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar configuración global")</button>
+                                </div>
                             </Authorized>
                             <NotAuthorized>
                                 <p class="text-muted mb-0">Cantidad fija: @(configGlobal.CantidadFijaReposicion?.ToString() ?? "No definida")</p>
