@@ -2,6 +2,8 @@ using System.Net.Http;
 
 namespace Inventario.Web.Services;
 
+public sealed record DownloadedFile(byte[] Content, string ContentType, string FileName);
+
 /// <summary>
 /// Contrato del cliente HTTP usado por las páginas para comunicarse con la API.
 /// Permite sustituirlo en pruebas sin depender de un servidor real.
@@ -20,4 +22,6 @@ public interface IApiClient
     Task PostAsync<TRequest>(string path, TRequest body);
 
     Task DeleteAsync(string path);
+
+    Task<DownloadedFile> DownloadAsync(string path);
 }

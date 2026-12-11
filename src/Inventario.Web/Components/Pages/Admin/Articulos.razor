@@ -10,11 +10,15 @@
         <h1>Artículos</h1>
         <p class="page-subtitle">Catálogo maestro de artículos y parámetros de stock.</p>
     </div>
-    <AuthorizeView Policy="@PermisosWeb.ArticulosAdministrar">
-        <Authorized>
-            <button class="btn btn-primary" @onclick="Nuevo">Nuevo artículo</button>
-        </Authorized>
-    </AuthorizeView>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-success btn-sm" @onclick='() => Exportar("xlsx")' disabled="@exportando">Excel</button>
+        <button class="btn btn-outline-secondary btn-sm" @onclick='() => Exportar("pdf")' disabled="@exportando">PDF</button>
+        <AuthorizeView Policy="@PermisosWeb.ArticulosAdministrar">
+            <Authorized>
+                <button class="btn btn-primary" @onclick="Nuevo">Nuevo artículo</button>
+            </Authorized>
+        </AuthorizeView>
+    </div>
 </div>
 
 @if (mensaje is not null)
@@ -169,6 +173,7 @@ else
     private ArticuloForm form = new();
     private bool cargando;
     private bool guardando;
+    private bool exportando;
     private bool mostrarFormulario;
     private bool editando;
     private int? editId;
@@ -219,6 +224,38 @@ else
         buscarAplicado = buscar.Trim();
         pagina = 1;
         await Cargar();
+    }
+
+    private string ConstruirQueryExport()
+    {
+        var query = new List<string>
+        {
+            $"sort={Uri.EscapeDataString(orden)}",
+            $"desc={desc.ToString().ToLowerInvariant()}"
+        };
+        if (!string.IsNullOrWhiteSpace(buscarAplicado))
+            query.Add($"buscar={Uri.EscapeDataString(buscarAplicado.Trim())}");
+        return "/api/articulos/export?" + string.Join('&', query);
+    }
+
+    private async Task Exportar(string formato)
+    {
+        exportando = true;
+        error = null;
+        try
+        {
+            var file = await Api.DownloadAsync(ConstruirQueryExport() + $"&formato={formato}");
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
+        }
     }
 
     private async Task BuscarTecla(KeyboardEventArgs e)
@@ -366,3 +403,5 @@ else
         public bool Activo { get; set; } = true;
     }
 }
+
+

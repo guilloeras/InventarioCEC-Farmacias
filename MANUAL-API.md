@@ -699,7 +699,29 @@ curl -s -X POST http://localhost:5283/api/apariencia/logo \
 
 ---
 
-## 10. Verificación realizada
+## 10. Exportación (Excel / PDF)
+
+Endpoints de exportación (respetan los mismos filtros/orden que el listado y los mismos permisos). Devuelven archivo (`Content-Disposition: attachment`).
+
+| Endpoint | Permiso | Formatos | Notas |
+|---|---|---|---|
+| `GET /api/inventario/stock/export` | `Inventario.Ver` | `xlsx` (default), `pdf` | Filtros: `sucursalId`, `articuloId`, `buscar`, `soloConStock`, `sort`, `desc`. Límite 20.000 filas. |
+| `GET /api/inventario/kardex/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `sucursalId`, `articuloId`, `loteId`, `tipoMovimiento`, `buscar`, `fechaDesde`, `fechaHasta`, `sort`, `desc`. Límite 20.000 filas. |
+| `GET /api/reportes/valoracion-inventario/export` | `Reportes.Financieros` | `xlsx`, `pdf` | Valorización por lote (usa costo vigente). |
+| `GET /api/reportes/antiguedad-vencimientos/export` | `Inventario.Ver` | `xlsx`, `pdf` | Antigüedad por vencimiento. |
+| `GET /api/articulos/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `buscar`, `activo`, `sort`, `desc`. |
+| `GET /api/proveedores/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `buscar`, `activo`. |
+| `GET /api/ordenes-compra/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `buscar`, `estado`, `proveedorId`, `sucursalSolicitanteId`. |
+| `GET /api/usuarios/export` | `Usuarios.Administrar` | `xlsx`, `pdf` | Filtros: `buscar`, `rol`, `activo`. |
+| `GET /api/convenios/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `buscar`, `activo`. |
+
+Parámetro común: `formato=xlsx|pdf`. Ejemplo:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -o stock.xlsx "http://localhost:5283/api/inventario/stock/export?formato=xlsx&soloConStock=true"
+```
+
+## 11. Verificación realizada
 
 - `dotnet build Inventario.sln --no-restore -v q` → 0 errores, 0 advertencias.
 - `dotnet format Inventario.sln --verify-no-changes --no-restore` → sin cambios.
@@ -710,3 +732,4 @@ curl -s -X POST http://localhost:5283/api/apariencia/logo \
 - `GET /swagger` → HTTP 200, título `Inventario API`, OpenAPI 3.1.1.
 - `GET /openapi/v1.json` → 88 operaciones (antes 83; se sumaron los 5 endpoints del catálogo de motivos).
 - Ejemplos de traspaso y `salidas-fefo` ejecutados contra la API en vivo, con movimientos visibles en `/api/inventario/kardex`.
+

@@ -16,6 +16,15 @@ public interface IInventarioService
         string? sort = null,
         bool desc = false);
 
+    Task<IReadOnlyList<StockLoteDto>> ObtenerStockParaExportacionAsync(
+        int? sucursalId,
+        int? articuloId,
+        string? buscar,
+        bool soloConStock,
+        CancellationToken cancellationToken = default,
+        string? sort = null,
+        bool desc = false);
+
     Task<PagedResult<KardexMovimientoDto>> ObtenerKardexAsync(
         int? sucursalId,
         int? articuloId,
@@ -25,6 +34,18 @@ public interface IInventarioService
         DateOnly? hasta,
         int page,
         int pageSize,
+        CancellationToken cancellationToken = default,
+        string? sort = null,
+        bool desc = false,
+        string? buscar = null);
+
+    Task<IReadOnlyList<KardexMovimientoDto>> ObtenerKardexParaExportacionAsync(
+        int? sucursalId,
+        int? articuloId,
+        int? loteId,
+        string? tipoMovimiento,
+        DateOnly? desde,
+        DateOnly? hasta,
         CancellationToken cancellationToken = default,
         string? sort = null,
         bool desc = false,

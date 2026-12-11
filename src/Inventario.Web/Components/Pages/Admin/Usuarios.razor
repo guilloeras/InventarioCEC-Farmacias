@@ -10,7 +10,11 @@
         <h1>Usuarios</h1>
         <p class="page-subtitle">Gestión de usuarios, perfiles y acceso al sistema.</p>
     </div>
-    <button class="btn btn-primary" @onclick="Nuevo">Nuevo usuario</button>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-success btn-sm" @onclick='() => Exportar("xlsx")' disabled="@exportando">Excel</button>
+        <button class="btn btn-outline-secondary btn-sm" @onclick='() => Exportar("pdf")' disabled="@exportando">PDF</button>
+        <button class="btn btn-primary" @onclick="Nuevo">Nuevo usuario</button>
+    </div>
 </div>
 
 @if (mensaje is not null)
@@ -187,6 +191,7 @@ else
     private string resetPassword = string.Empty;
     private bool cargando;
     private bool guardando;
+    private bool exportando;
     private bool mostrarFormulario;
     private bool mostrarReset;
     private bool editando;
@@ -243,6 +248,28 @@ else
     }
 
     private Task Cargar() => Cargar(1);
+
+    private async Task Exportar(string formato)
+    {
+        exportando = true;
+        error = null;
+        try
+        {
+            var query = $"/api/usuarios/export?formato={formato}";
+            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar.Trim())}";
+            var file = await Api.DownloadAsync(query);
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
+        }
+    }
 
     private async Task Cargar(int nuevaPagina)
     {
@@ -461,3 +488,5 @@ else
         public bool Activo { get; set; } = true;
     }
 }
+
+

@@ -10,7 +10,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/convenios")]
 [Authorize]
-public sealed class ConveniosController(IConvenioService convenioService) : ControllerBase
+public sealed partial class ConveniosController(IConvenioService convenioService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<PagedResult<ConvenioDto>>(StatusCodes.Status200OK)]
@@ -117,3 +117,4 @@ public sealed class ConveniosController(IConvenioService convenioService) : Cont
         return NoContent();
     }
 }
+

@@ -10,11 +10,15 @@
         <h1>Convenios</h1>
         <p class="page-subtitle">Convenios comerciales y tarifarios por artículo.</p>
     </div>
-    <AuthorizeView Policy="@PermisosWeb.ConveniosAdministrar">
-        <Authorized>
-            <button class="btn btn-primary" @onclick="Nuevo">Nuevo convenio</button>
-        </Authorized>
-    </AuthorizeView>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-success btn-sm" @onclick='() => Exportar("xlsx")'"' disabled="@exportando">Excel</button>
+        <button class="btn btn-outline-secondary btn-sm" @onclick='() => Exportar("pdf")'"' disabled="@exportando">PDF</button>
+        <AuthorizeView Policy="@PermisosWeb.ConveniosAdministrar">
+            <Authorized>
+                <button class="btn btn-primary" @onclick="Nuevo">Nuevo convenio</button>
+            </Authorized>
+        </AuthorizeView>
+    </div>
 </div>
 
 @if (mensaje is not null)
@@ -267,6 +271,7 @@ else
     private bool desc;
     private bool cargando;
     private bool guardando;
+    private bool exportando;
     private bool guardandoTarifario;
     private bool cargandoTarifarios;
     private bool mostrarFormulario;
@@ -291,13 +296,35 @@ else
         await Cargar(1);
     }
 
+    private async Task Exportar(string formato)
+    {
+        exportando = true;
+        error = null;
+        try
+        {
+            var query = $"/api/convenios/export?formato={formato}";
+            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar.Trim())}";
+            var file = await Api.DownloadAsync(query);
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
+        }
+    }
+
     private async Task Cargar(int pagina)
     {
         cargando = true;
         error = null;
         try
         {
-            var query = $"/api/convenios?page={Math.Max(1, pagina)}&pageSize=50&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
+            var query = $"/api/convenios?page={Math.Max(1, pagina)}&pageSize=20&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
             if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar)}";
             if (!string.IsNullOrWhiteSpace(filtroActivo)) query += $"&activo={filtroActivo}";
 
@@ -605,6 +632,10 @@ else
         public bool Activo { get; set; } = true;
     }
 }
+
+
+
+
 
 
 

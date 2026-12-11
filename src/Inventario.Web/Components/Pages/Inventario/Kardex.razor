@@ -1,12 +1,15 @@
 @page "/inventario/kardex"
 @attribute [Authorize]
 @inject IApiClient Api
+@inject IJSRuntime JS
 
 <PageTitle>Kardex</PageTitle>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1>Kardex de movimientos</h1>
-    <div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-success" @onclick='() => Exportar("xlsx")' disabled="@(cargando || exportando)">Excel</button>
+        <button class="btn btn-outline-secondary" @onclick='() => Exportar("pdf")' disabled="@(cargando || exportando)">PDF</button>
         <a class="btn btn-outline-primary" href="/inventario">Volver a stock</a>
     </div>
 </div>
@@ -139,9 +142,11 @@ else
     private DateTime? desde;
     private DateTime? hasta;
     private bool cargando;
+    private bool exportando;
     private string? error;
     private string orden = "fecha";
     private bool desc = true;
+    private const int TamanoPagina = 20;
 
     protected override async Task OnInitializedAsync()
     {
@@ -166,16 +171,7 @@ else
         error = null;
         try
         {
-            var query = $"/api/inventario/kardex?page={Math.Max(1, pagina)}&pageSize=50&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
-            if (sucursalId > 0) query += $"&sucursalId={sucursalId}";
-            if (articuloId > 0) query += $"&articuloId={articuloId}";
-            if (loteId is > 0) query += $"&loteId={loteId.Value}";
-            if (!string.IsNullOrWhiteSpace(tipoMovimiento)) query += $"&tipoMovimiento={Uri.EscapeDataString(tipoMovimiento)}";
-            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar.Trim())}";
-            if (desde.HasValue) query += $"&desde={desde.Value:yyyy-MM-dd}";
-            if (hasta.HasValue) query += $"&hasta={hasta.Value:yyyy-MM-dd}";
-
-            resultado = await Api.GetAsync<PagedResult<KardexMovimientoDto>>(query);
+            resultado = await Api.GetAsync<PagedResult<KardexMovimientoDto>>(ConstruirQuery(false, pagina));
         }
         catch (Exception ex)
         {
@@ -184,6 +180,42 @@ else
         finally
         {
             cargando = false;
+        }
+    }
+
+    private string ConstruirQuery(bool exportar, int pagina = 1)
+    {
+        var query = exportar
+            ? $"/api/inventario/kardex/export?sort={orden}&desc={desc.ToString().ToLowerInvariant()}"
+            : $"/api/inventario/kardex?page={Math.Max(1, pagina)}&pageSize={TamanoPagina}&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
+
+        if (sucursalId > 0) query += $"&sucursalId={sucursalId}";
+        if (articuloId > 0) query += $"&articuloId={articuloId}";
+        if (loteId is > 0) query += $"&loteId={loteId.Value}";
+        if (!string.IsNullOrWhiteSpace(tipoMovimiento)) query += $"&tipoMovimiento={Uri.EscapeDataString(tipoMovimiento)}";
+        if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar.Trim())}";
+        if (desde.HasValue) query += $"&desde={desde.Value:yyyy-MM-dd}";
+        if (hasta.HasValue) query += $"&hasta={hasta.Value:yyyy-MM-dd}";
+        return query;
+    }
+
+    private async Task Exportar(string formato)
+    {
+        exportando = true;
+        error = null;
+        try
+        {
+            var file = await Api.DownloadAsync(ConstruirQuery(true) + $"&formato={formato}");
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
         }
     }
 
@@ -256,3 +288,9 @@ else
             ? movimiento.MotivoMermaNombre
             : EtiquetaTipo(movimiento.TipoMovimiento);
 }
+
+
+
+
+
+

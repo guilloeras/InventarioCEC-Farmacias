@@ -1,15 +1,18 @@
 @page "/inventario"
 @attribute [Authorize]
 @inject IApiClient Api
+@inject IJSRuntime JS
 
 <PageTitle>Stock</PageTitle>
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1>Stock por lote</h1>
-    <div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-success" @onclick='() => Exportar("xlsx")' disabled="@(cargando || exportando)">Excel</button>
+        <button class="btn btn-outline-secondary" @onclick='() => Exportar("pdf")' disabled="@(cargando || exportando)">PDF</button>
         <a class="btn btn-outline-primary" href="/inventario/entradas">Entradas</a>
-        <a class="btn btn-outline-primary ms-1" href="/inventario/traspasos">Traspasos</a>
-        <a class="btn btn-outline-primary ms-1" href="/inventario/mermas">Mermas</a>
+        <a class="btn btn-outline-primary" href="/inventario/traspasos">Traspasos</a>
+        <a class="btn btn-outline-primary" href="/inventario/mermas">Mermas</a>
     </div>
 </div>
 
@@ -41,7 +44,7 @@
                 <input class="form-control" @bind="buscar" placeholder="Código, nombre o lote" />
             </div>
             <div class="col-md-1">
-                <button class="btn btn-primary w-100" @onclick="Cargar" disabled="@cargando">Ver</button>
+                <button class="btn btn-primary w-100" @onclick="() => Cargar(1)" disabled="@cargando">Ver</button>
             </div>
             <div class="col-md-3">
                 <div class="form-check">
@@ -118,11 +121,12 @@ else
     private string? buscar;
     private bool soloConStock = true;
     private bool cargando;
+    private bool exportando;
     private string? error;
     private string orden = "articulo";
     private bool desc;
     private int pagina = 1;
-    private const int TamanoPagina = 50;
+    private const int TamanoPagina = 20;
 
     private async Task Ordenar(string columna)
     {
@@ -162,12 +166,7 @@ else
         pagina = Math.Max(1, nuevaPagina);
         try
         {
-            var query = $"/api/inventario/stock?soloConStock={soloConStock}&page={pagina}&pageSize={TamanoPagina}&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
-            if (sucursalId > 0) query += $"&sucursalId={sucursalId}";
-            if (articuloId > 0) query += $"&articuloId={articuloId}";
-            if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar)}";
-
-            resultado = await Api.GetAsync<PagedResult<StockLoteDto>>(query);
+            resultado = await Api.GetAsync<PagedResult<StockLoteDto>>(ConstruirQuery(false));
         }
         catch (Exception ex)
         {
@@ -176,6 +175,38 @@ else
         finally
         {
             cargando = false;
+        }
+    }
+
+    private string ConstruirQuery(bool exportar)
+    {
+        var basePath = exportar
+            ? $"/api/inventario/stock/export?soloConStock={soloConStock}&sort={orden}&desc={desc.ToString().ToLowerInvariant()}"
+            : $"/api/inventario/stock?soloConStock={soloConStock}&page={pagina}&pageSize={TamanoPagina}&sort={orden}&desc={desc.ToString().ToLowerInvariant()}";
+        var query = basePath;
+        if (sucursalId > 0) query += $"&sucursalId={sucursalId}";
+        if (articuloId > 0) query += $"&articuloId={articuloId}";
+        if (!string.IsNullOrWhiteSpace(buscar)) query += $"&buscar={Uri.EscapeDataString(buscar)}";
+        return query;
+    }
+
+    private async Task Exportar(string formato)
+    {
+        exportando = true;
+        error = null;
+        try
+        {
+            var file = await Api.DownloadAsync(ConstruirQuery(true) + $"&formato={formato}");
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
         }
     }
 
@@ -189,3 +220,5 @@ else
         return "Vigente";
     }
 }
+
+

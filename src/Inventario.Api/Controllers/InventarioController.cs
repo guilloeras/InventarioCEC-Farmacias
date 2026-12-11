@@ -12,7 +12,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/inventario")]
 [Authorize(Policy = PermisosSistema.OperacionInventario)]
-public sealed class InventarioController(IInventarioService inventarioService) : ControllerBase
+public sealed partial class InventarioController(IInventarioService inventarioService) : ControllerBase
 {
     [HttpGet("stock")]
     [ProducesResponseType<PagedResult<StockLoteDto>>(StatusCodes.Status200OK)]
@@ -172,3 +172,4 @@ public sealed class InventarioController(IInventarioService inventarioService) :
         return NoContent();
     }
 }
+

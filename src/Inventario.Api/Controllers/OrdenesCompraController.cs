@@ -12,7 +12,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/ordenes-compra")]
 [Authorize(Policy = PermisosSistema.OperacionInventario)]
-public sealed class OrdenesCompraController(IOrdenCompraService ordenService) : ControllerBase
+public sealed partial class OrdenesCompraController(IOrdenCompraService ordenService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<PagedResult<OrdenCompraDto>>(StatusCodes.Status200OK)]
@@ -124,3 +124,4 @@ public sealed class OrdenesCompraController(IOrdenCompraService ordenService) : 
         return Ok(await ordenService.CancelarAsync(id, request, cancellationToken));
     }
 }
+

@@ -10,7 +10,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/proveedores")]
 [Authorize(Policy = PermisosSistema.OperacionInventario)]
-public sealed class ProveedoresController(IProveedorService proveedorService) : ControllerBase
+public sealed partial class ProveedoresController(IProveedorService proveedorService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<PagedResult<ProveedorDto>>(StatusCodes.Status200OK)]
@@ -76,3 +76,4 @@ public sealed class ProveedoresController(IProveedorService proveedorService) : 
         return NoContent();
     }
 }
+

@@ -52,6 +52,38 @@ public class ApiClient(IHttpClientFactory httpClientFactory, CustomAuthenticatio
     public Task DeleteAsync(string path) =>
         SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, path));
 
+    public async Task<DownloadedFile> DownloadAsync(string path)
+    {
+        var response = await SendWithAuthAsync(() => new HttpRequestMessage(HttpMethod.Get, path));
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            var refreshed = await authProvider.RefreshAsync();
+            response.Dispose();
+            if (!refreshed)
+                throw new ApiException("La sesión expiró. Vuelva a iniciar sesión.", HttpStatusCode.Unauthorized);
+            response = await SendWithAuthAsync(() => new HttpRequestMessage(HttpMethod.Get, path));
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+                throw await CreateExceptionAsync(response);
+
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            var fileName = GetFileName(response) ?? "exportacion";
+            return new DownloadedFile(bytes, contentType, fileName);
+        }
+    }
+
+    private static string? GetFileName(HttpResponseMessage response)
+    {
+        var cd = response.Content.Headers.ContentDisposition;
+        if (!string.IsNullOrWhiteSpace(cd?.FileNameStar)) return cd.FileNameStar.Trim('"');
+        if (!string.IsNullOrWhiteSpace(cd?.FileName)) return cd.FileName.Trim('"');
+        return null;
+    }
+
     private async Task<T?> SendAsync<T>(Func<HttpRequestMessage> requestFactory)
     {
         var response = await SendWithAuthAsync(requestFactory);
@@ -155,3 +187,4 @@ public class ApiClient(IHttpClientFactory httpClientFactory, CustomAuthenticatio
         return new ApiException(mensaje, response.StatusCode);
     }
 }
+

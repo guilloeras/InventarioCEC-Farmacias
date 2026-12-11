@@ -11,7 +11,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/usuarios")]
 [Authorize(Policy = PermisosSistema.UsuariosAdministrar)]
-public sealed class UsuariosController(IUsuarioService usuarioService) : ControllerBase
+public sealed partial class UsuariosController(IUsuarioService usuarioService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<PagedResult<UsuarioDto>>(StatusCodes.Status200OK)]
@@ -95,3 +95,4 @@ public sealed class UsuariosController(IUsuarioService usuarioService) : Control
 
     private string? ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString();
 }
+

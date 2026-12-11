@@ -11,11 +11,15 @@
         <h1>Proveedores</h1>
         <p class="page-subtitle">Catálogo de proveedores y condiciones de compra.</p>
     </div>
-    <AuthorizeView Policy="@PermisosWeb.ProveedoresAdministrar">
-        <Authorized>
-            <button class="btn btn-primary" @onclick="Nuevo">Nuevo proveedor</button>
-        </Authorized>
-    </AuthorizeView>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline-success btn-sm" @onclick='() => Exportar("xlsx")' disabled="@exportando">Excel</button>
+        <button class="btn btn-outline-secondary btn-sm" @onclick='() => Exportar("pdf")' disabled="@exportando">PDF</button>
+        <AuthorizeView Policy="@PermisosWeb.ProveedoresAdministrar">
+            <Authorized>
+                <button class="btn btn-primary" @onclick="Nuevo">Nuevo proveedor</button>
+            </Authorized>
+        </AuthorizeView>
+    </div>
 </div>
 
 @if (mensaje is not null)
@@ -190,6 +194,7 @@
     private bool desc;
     private bool cargando;
     private bool guardando;
+    private bool exportando;
     private int pagina = 1;
     private const int TamanoPagina = 20;
     private IEnumerable<ProveedorDto> Filas
@@ -226,6 +231,28 @@
     protected override Task OnInitializedAsync() => Cargar();
 
     private Task Cargar() => Cargar(1);
+
+    private async Task Exportar(string formato)
+    {
+        exportando = true;
+        error = null;
+        try
+        {
+            var activoParam = string.IsNullOrWhiteSpace(activo) ? string.Empty : $"&activo={activo}";
+            var buscarParam = string.IsNullOrWhiteSpace(buscar) ? string.Empty : $"&buscar={Uri.EscapeDataString(buscar.Trim())}";
+            var file = await Api.DownloadAsync($"/api/proveedores/export?formato={formato}{activoParam}{buscarParam}");
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
+        }
+    }
 
     private async Task Cargar(int nuevaPagina)
     {
@@ -359,3 +386,5 @@
         }
     }
 }
+
+

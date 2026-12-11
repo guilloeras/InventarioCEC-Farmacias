@@ -163,7 +163,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var perfil in Filas)
+                        @foreach (var perfil in FilasPagina)
                         {
                             <tr>
                                 <td><code>@perfil.Codigo</code></td>
@@ -179,6 +179,7 @@
                     </tbody>
                 </table>
             </div>
+            <Paginator Page="pagina" PageSize="TamanoPagina" TotalItems="TotalFiltrados" OnPageChanged="IrPagina" />
         }
     </div>
 </div>
@@ -198,10 +199,15 @@
     private bool editando;
     private string? error;
     private string? mensaje;
-    private string? buscar;
+    private string? _buscar;
+    private string? buscar { get => _buscar; set { if (_buscar == value) return; _buscar = value; pagina = 1; } }
     private string orden = "nombre";
     private bool desc;
-    private IEnumerable<PerfilDto> Filas
+    private int pagina = 1;
+    private const int TamanoPagina = 20;
+    private int TotalFiltrados => FilasFiltradas.Count();
+    private IEnumerable<PerfilDto> FilasPagina => FilasFiltradas.Skip((Math.Max(1, pagina) - 1) * TamanoPagina).Take(TamanoPagina);
+    private IEnumerable<PerfilDto> FilasFiltradas
     {
         get
         {
@@ -264,6 +270,12 @@
             orden = columna;
             desc = false;
         }
+        pagina = 1;
+    }
+
+    private void IrPagina(int nuevaPagina)
+    {
+        pagina = Math.Max(1, nuevaPagina);
     }
 
     private void Nuevo()

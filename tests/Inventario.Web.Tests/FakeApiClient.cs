@@ -16,6 +16,8 @@ internal sealed class FakeApiClient : IApiClient
 
     public Func<string, object?, object?>? WriteResolver { get; set; }
 
+    public Func<string, DownloadedFile>? DownloadResolver { get; set; }
+
     public Task<T?> GetAsync<T>(string path)
     {
         GetRequests.Add(path);
@@ -55,5 +57,14 @@ internal sealed class FakeApiClient : IApiClient
         Writes.Add((path, null));
         WriteResolver?.Invoke(path, null);
         return Task.CompletedTask;
+    }
+
+    public Task<DownloadedFile> DownloadAsync(string path)
+    {
+        GetRequests.Add(path);
+        if (DownloadResolver is not null)
+            return Task.FromResult(DownloadResolver(path));
+
+        return Task.FromResult(new DownloadedFile([1, 2, 3], "application/octet-stream", "export.bin"));
     }
 }

@@ -99,7 +99,7 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (var motivo in Filas)
+                @foreach (var motivo in FilasPagina)
                 {
                     <tr>
                         <td>@motivo.Orden</td>
@@ -124,6 +124,7 @@ else
             </tbody>
         </table>
     </div>
+    <Paginator Page="pagina" PageSize="TamanoPagina" TotalItems="TotalFiltrados" OnPageChanged="IrPagina" />
 }
 
 @code {
@@ -135,10 +136,15 @@ else
     private int? idEditando;
     private string? error;
     private string? mensaje;
-    private string? buscar;
+    private string? _buscar;
+    private string? buscar { get => _buscar; set { if (_buscar == value) return; _buscar = value; pagina = 1; } }
     private string orden = "orden";
     private bool desc;
-    private IEnumerable<MotivoMermaDto> Filas
+    private int pagina = 1;
+    private const int TamanoPagina = 20;
+    private int TotalFiltrados => FilasFiltradas.Count();
+    private IEnumerable<MotivoMermaDto> FilasPagina => FilasFiltradas.Skip((Math.Max(1, pagina) - 1) * TamanoPagina).Take(TamanoPagina);
+    private IEnumerable<MotivoMermaDto> FilasFiltradas
     {
         get
         {
@@ -202,6 +208,12 @@ else
             orden = columna;
             desc = false;
         }
+        pagina = 1;
+    }
+
+    private void IrPagina(int nuevaPagina)
+    {
+        pagina = Math.Max(1, nuevaPagina);
     }
 
     private void Nuevo()

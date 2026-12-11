@@ -29,79 +29,13 @@ public sealed class InventarioService(
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = dbContext.Stocks
-            .AsNoTracking()
-            .AsQueryable();
-
-        if (soloConStock)
-        {
-            query = query.Where(x => x.StockFisico > 0);
-        }
-
-        if (sucursalId.HasValue)
-        {
-            query = query.Where(x => x.SucursalId == sucursalId.Value);
-        }
-
-        if (articuloId.HasValue)
-        {
-            query = query.Where(x => x.ArticuloId == articuloId.Value);
-        }
-
-        if (!string.IsNullOrWhiteSpace(buscar))
-        {
-            var termino = buscar.Trim();
-            query = query.Where(x =>
-                x.Articulo.Codigo.Contains(termino)
-                || x.Articulo.Nombre.Contains(termino)
-                || x.Lote.CodigoLote.Contains(termino));
-        }
-
+        var query = ConstruirQueryStock(sucursalId, articuloId, buscar, soloConStock);
         var totalItems = await query.CountAsync(cancellationToken);
-
-        var ordenada = (sort?.ToLowerInvariant()) switch
-        {
-            "sucursal" => desc ? query.OrderByDescending(x => x.Sucursal.Codigo) : query.OrderBy(x => x.Sucursal.Codigo),
-            "lote" => desc ? query.OrderByDescending(x => x.Lote.CodigoLote) : query.OrderBy(x => x.Lote.CodigoLote),
-            "vence" or "estado" => desc
-                ? query.OrderByDescending(x => x.Lote.FechaVencimiento)
-                : query.OrderBy(x => x.Lote.FechaVencimiento),
-            "fisico" => desc ? query.OrderByDescending(x => x.StockFisico) : query.OrderBy(x => x.StockFisico),
-            "reservado" => desc ? query.OrderByDescending(x => x.StockReservado) : query.OrderBy(x => x.StockReservado),
-            "disponible" => desc
-                ? query.OrderByDescending(x => x.StockFisico - x.StockReservado)
-                : query.OrderBy(x => x.StockFisico - x.StockReservado),
-            "costo" => desc ? query.OrderByDescending(x => x.Lote.CostoUnitario) : query.OrderBy(x => x.Lote.CostoUnitario),
-            "valor" => desc
-                ? query.OrderByDescending(x => (x.StockFisico - x.StockReservado) * x.Lote.CostoUnitario)
-                : query.OrderBy(x => (x.StockFisico - x.StockReservado) * x.Lote.CostoUnitario),
-            "articulo" => desc ? query.OrderByDescending(x => x.Articulo.Nombre) : query.OrderBy(x => x.Articulo.Nombre),
-            _ => query.OrderBy(x => x.Sucursal.Codigo).ThenBy(x => x.Articulo.Nombre)
-        };
-
-        var items = await ordenada
+        var items = await AplicarOrdenStock(query, sort, desc)
             .ThenBy(x => x.Lote.FechaVencimiento)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(x => new StockLoteDto
-            {
-                SucursalId = x.SucursalId,
-                SucursalCodigo = x.Sucursal.Codigo,
-                SucursalNombre = x.Sucursal.Nombre,
-                ArticuloId = x.ArticuloId,
-                ArticuloCodigo = x.Articulo.Codigo,
-                ArticuloNombre = x.Articulo.Nombre,
-                PrincipioActivo = x.Articulo.PrincipioActivo,
-                LoteId = x.LoteId,
-                CodigoLote = x.Lote.CodigoLote,
-                FechaVencimiento = x.Lote.FechaVencimiento,
-                StockFisico = x.StockFisico,
-                StockReservado = x.StockReservado,
-                StockDisponible = x.StockFisico - x.StockReservado,
-                CostoUnitario = x.Lote.CostoUnitario,
-                ValorCosto = (x.StockFisico - x.StockReservado) * x.Lote.CostoUnitario,
-                LoteActivo = x.Lote.Activo
-            })
+            .Select(ProyectarStock())
             .ToListAsync(cancellationToken);
 
         return new PagedResult<StockLoteDto>
@@ -112,6 +46,77 @@ public sealed class InventarioService(
             TotalItems = totalItems
         };
     }
+
+    public async Task<IReadOnlyList<StockLoteDto>> ObtenerStockParaExportacionAsync(
+        int? sucursalId,
+        int? articuloId,
+        string? buscar,
+        bool soloConStock,
+        CancellationToken cancellationToken = default,
+        string? sort = null,
+        bool desc = false)
+    {
+        var query = ConstruirQueryStock(sucursalId, articuloId, buscar, soloConStock);
+        return await AplicarOrdenStock(query, sort, desc)
+            .ThenBy(x => x.Lote.FechaVencimiento)
+            .Take(20000)
+            .Select(ProyectarStock())
+            .ToListAsync(cancellationToken);
+    }
+
+    private IQueryable<StockSucursal> ConstruirQueryStock(int? sucursalId, int? articuloId, string? buscar, bool soloConStock)
+    {
+        var query = dbContext.Stocks.AsNoTracking().AsQueryable();
+        if (soloConStock) query = query.Where(x => x.StockFisico > 0);
+        if (sucursalId.HasValue) query = query.Where(x => x.SucursalId == sucursalId.Value);
+        if (articuloId.HasValue) query = query.Where(x => x.ArticuloId == articuloId.Value);
+        if (!string.IsNullOrWhiteSpace(buscar))
+        {
+            var termino = buscar.Trim();
+            query = query.Where(x =>
+                x.Articulo.Codigo.Contains(termino)
+                || x.Articulo.Nombre.Contains(termino)
+                || x.Lote.CodigoLote.Contains(termino));
+        }
+        return query;
+    }
+
+    private static IOrderedQueryable<StockSucursal> AplicarOrdenStock(IQueryable<StockSucursal> query, string? sort, bool desc)
+    {
+        return (sort?.ToLowerInvariant()) switch
+        {
+            "sucursal" => desc ? query.OrderByDescending(x => x.Sucursal.Codigo) : query.OrderBy(x => x.Sucursal.Codigo),
+            "lote" => desc ? query.OrderByDescending(x => x.Lote.CodigoLote) : query.OrderBy(x => x.Lote.CodigoLote),
+            "vence" or "estado" => desc ? query.OrderByDescending(x => x.Lote.FechaVencimiento) : query.OrderBy(x => x.Lote.FechaVencimiento),
+            "fisico" => desc ? query.OrderByDescending(x => x.StockFisico) : query.OrderBy(x => x.StockFisico),
+            "reservado" => desc ? query.OrderByDescending(x => x.StockReservado) : query.OrderBy(x => x.StockReservado),
+            "disponible" => desc ? query.OrderByDescending(x => x.StockFisico - x.StockReservado) : query.OrderBy(x => x.StockFisico - x.StockReservado),
+            "costo" => desc ? query.OrderByDescending(x => x.Lote.CostoUnitario) : query.OrderBy(x => x.Lote.CostoUnitario),
+            "valor" => desc ? query.OrderByDescending(x => (x.StockFisico - x.StockReservado) * x.Lote.CostoUnitario) : query.OrderBy(x => (x.StockFisico - x.StockReservado) * x.Lote.CostoUnitario),
+            "articulo" => desc ? query.OrderByDescending(x => x.Articulo.Nombre) : query.OrderBy(x => x.Articulo.Nombre),
+            _ => query.OrderBy(x => x.Sucursal.Codigo).ThenBy(x => x.Articulo.Nombre)
+        };
+    }
+
+    private static System.Linq.Expressions.Expression<Func<StockSucursal, StockLoteDto>> ProyectarStock() => x => new StockLoteDto
+    {
+        SucursalId = x.SucursalId,
+        SucursalCodigo = x.Sucursal.Codigo,
+        SucursalNombre = x.Sucursal.Nombre,
+        ArticuloId = x.ArticuloId,
+        ArticuloCodigo = x.Articulo.Codigo,
+        ArticuloNombre = x.Articulo.Nombre,
+        PrincipioActivo = x.Articulo.PrincipioActivo,
+        LoteId = x.LoteId,
+        CodigoLote = x.Lote.CodigoLote,
+        FechaVencimiento = x.Lote.FechaVencimiento,
+        StockFisico = x.StockFisico,
+        StockReservado = x.StockReservado,
+        StockDisponible = x.StockFisico - x.StockReservado,
+        CostoUnitario = x.Lote.CostoUnitario,
+        ValorCosto = (x.StockFisico - x.StockReservado) * x.Lote.CostoUnitario,
+        LoteActivo = x.Lote.Activo
+    };
 
     public async Task<PagedResult<KardexMovimientoDto>> ObtenerKardexAsync(
         int? sucursalId,
@@ -130,31 +135,52 @@ public sealed class InventarioService(
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = dbContext.KardexMovimientos
-            .AsNoTracking()
-            .AsQueryable();
+        var query = ConstruirQueryKardex(sucursalId, articuloId, loteId, tipoMovimiento, desde, hasta, buscar);
+        var totalItems = await query.CountAsync(cancellationToken);
+        var items = await AplicarOrdenKardex(query, sort, desc)
+            .ThenByDescending(x => x.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(ProyectarKardex())
+            .ToListAsync(cancellationToken);
 
-        if (sucursalId.HasValue)
+        return new PagedResult<KardexMovimientoDto>
         {
-            query = query.Where(x => x.SucursalId == sucursalId.Value);
-        }
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = totalItems
+        };
+    }
 
-        if (articuloId.HasValue)
-        {
-            query = query.Where(x => x.ArticuloId == articuloId.Value);
-        }
+    public async Task<IReadOnlyList<KardexMovimientoDto>> ObtenerKardexParaExportacionAsync(
+        int? sucursalId,
+        int? articuloId,
+        int? loteId,
+        string? tipoMovimiento,
+        DateOnly? desde,
+        DateOnly? hasta,
+        CancellationToken cancellationToken = default,
+        string? sort = null,
+        bool desc = false,
+        string? buscar = null)
+    {
+        var query = ConstruirQueryKardex(sucursalId, articuloId, loteId, tipoMovimiento, desde, hasta, buscar);
+        return await AplicarOrdenKardex(query, sort, desc)
+            .ThenByDescending(x => x.Id)
+            .Take(20000)
+            .Select(ProyectarKardex())
+            .ToListAsync(cancellationToken);
+    }
 
-        if (loteId.HasValue)
-        {
-            query = query.Where(x => x.LoteId == loteId.Value);
-        }
-
-        if (!string.IsNullOrWhiteSpace(tipoMovimiento)
-            && Enum.TryParse<TipoMovimientoKardex>(tipoMovimiento, true, out var tipo))
-        {
+    private IQueryable<KardexMovimiento> ConstruirQueryKardex(int? sucursalId, int? articuloId, int? loteId, string? tipoMovimiento, DateOnly? desde, DateOnly? hasta, string? buscar)
+    {
+        var query = dbContext.KardexMovimientos.AsNoTracking().AsQueryable();
+        if (sucursalId.HasValue) query = query.Where(x => x.SucursalId == sucursalId.Value);
+        if (articuloId.HasValue) query = query.Where(x => x.ArticuloId == articuloId.Value);
+        if (loteId.HasValue) query = query.Where(x => x.LoteId == loteId.Value);
+        if (!string.IsNullOrWhiteSpace(tipoMovimiento) && Enum.TryParse<TipoMovimientoKardex>(tipoMovimiento, true, out var tipo))
             query = query.Where(x => x.TipoMovimiento == tipo);
-        }
-
         if (!string.IsNullOrWhiteSpace(buscar))
         {
             var termino = buscar.Trim();
@@ -165,26 +191,22 @@ public sealed class InventarioService(
                 || x.Articulo.Nombre.Contains(termino)
                 || x.Lote.CodigoLote.Contains(termino));
         }
-
         if (desde.HasValue)
         {
-            var desdeUtc = new DateTimeOffset(
-                desde.Value.ToDateTime(TimeOnly.MinValue),
-                TimeSpan.Zero);
+            var desdeUtc = new DateTimeOffset(desde.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             query = query.Where(x => x.FechaMovimiento >= desdeUtc);
         }
-
         if (hasta.HasValue)
         {
-            var hastaUtc = new DateTimeOffset(
-                hasta.Value.AddDays(1).ToDateTime(TimeOnly.MinValue),
-                TimeSpan.Zero);
+            var hastaUtc = new DateTimeOffset(hasta.Value.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             query = query.Where(x => x.FechaMovimiento < hastaUtc);
         }
+        return query;
+    }
 
-        var totalItems = await query.CountAsync(cancellationToken);
-
-        var ordenada = (sort?.ToLowerInvariant()) switch
+    private static IOrderedQueryable<KardexMovimiento> AplicarOrdenKardex(IQueryable<KardexMovimiento> query, string? sort, bool desc)
+    {
+        return (sort?.ToLowerInvariant()) switch
         {
             "sucursal" => desc ? query.OrderByDescending(x => x.Sucursal.Codigo) : query.OrderBy(x => x.Sucursal.Codigo),
             "articulo" => desc ? query.OrderByDescending(x => x.Articulo.Nombre) : query.OrderBy(x => x.Articulo.Nombre),
@@ -199,45 +221,32 @@ public sealed class InventarioService(
             "fecha" => desc ? query.OrderByDescending(x => x.FechaMovimiento) : query.OrderBy(x => x.FechaMovimiento),
             _ => query.OrderByDescending(x => x.FechaMovimiento)
         };
-
-        var items = await ordenada
-            .ThenByDescending(x => x.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(x => new KardexMovimientoDto
-            {
-                Id = x.Id,
-                SucursalId = x.SucursalId,
-                SucursalCodigo = x.Sucursal.Codigo,
-                SucursalNombre = x.Sucursal.Nombre,
-                ArticuloId = x.ArticuloId,
-                ArticuloCodigo = x.Articulo.Codigo,
-                ArticuloNombre = x.Articulo.Nombre,
-                LoteId = x.LoteId,
-                CodigoLote = x.Lote.CodigoLote,
-                UsuarioNombre = x.Usuario != null ? x.Usuario.NombreCompleto : null,
-                TipoMovimiento = x.TipoMovimiento,
-                MotivoMermaId = x.MotivoMermaId,
-                MotivoMermaCodigo = x.MotivoMerma != null ? x.MotivoMerma.Codigo : null,
-                MotivoMermaNombre = x.MotivoMerma != null ? x.MotivoMerma.Nombre : null,
-                Cantidad = x.Cantidad,
-                CostoUnitario = x.CostoUnitario,
-                SaldoAnterior = x.SaldoAnterior,
-                SaldoPosterior = x.SaldoPosterior,
-                Referencia = x.Referencia,
-                Observacion = x.Observacion,
-                FechaMovimiento = x.FechaMovimiento
-            })
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<KardexMovimientoDto>
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalItems = totalItems
-        };
     }
+
+    private static System.Linq.Expressions.Expression<Func<KardexMovimiento, KardexMovimientoDto>> ProyectarKardex() => x => new KardexMovimientoDto
+    {
+        Id = x.Id,
+        SucursalId = x.SucursalId,
+        SucursalCodigo = x.Sucursal.Codigo,
+        SucursalNombre = x.Sucursal.Nombre,
+        ArticuloId = x.ArticuloId,
+        ArticuloCodigo = x.Articulo.Codigo,
+        ArticuloNombre = x.Articulo.Nombre,
+        LoteId = x.LoteId,
+        CodigoLote = x.Lote.CodigoLote,
+        UsuarioNombre = x.Usuario != null ? x.Usuario.NombreCompleto : null,
+        TipoMovimiento = x.TipoMovimiento,
+        MotivoMermaId = x.MotivoMermaId,
+        MotivoMermaCodigo = x.MotivoMerma != null ? x.MotivoMerma.Codigo : null,
+        MotivoMermaNombre = x.MotivoMerma != null ? x.MotivoMerma.Nombre : null,
+        Cantidad = x.Cantidad,
+        CostoUnitario = x.CostoUnitario,
+        SaldoAnterior = x.SaldoAnterior,
+        SaldoPosterior = x.SaldoPosterior,
+        Referencia = x.Referencia,
+        Observacion = x.Observacion,
+        FechaMovimiento = x.FechaMovimiento
+    };
 
     public async Task<SalidaFefoResultado> DescontarStockFefoAsync(
         SalidaFefoRequest request,
@@ -922,3 +931,6 @@ public sealed class InventarioService(
         string CodigoLote,
         DateOnly FechaVencimiento);
 }
+
+
+

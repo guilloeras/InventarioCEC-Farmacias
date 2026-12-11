@@ -10,7 +10,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/articulos")]
 [Authorize]
-public sealed class ArticulosController(IArticuloService articuloService) : ControllerBase
+public sealed partial class ArticulosController(IArticuloService articuloService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<PagedResult<ArticuloDto>>(StatusCodes.Status200OK)]
@@ -78,3 +78,4 @@ public sealed class ArticulosController(IArticuloService articuloService) : Cont
         return NoContent();
     }
 }
+

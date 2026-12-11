@@ -159,7 +159,7 @@ else
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var o in overridesSucursal)
+                            @foreach (var o in OverridesPagina)
                             {
                                 <tr>
                                     <td>@o.ArticuloCodigo - @o.ArticuloNombre</td>
@@ -170,6 +170,7 @@ else
                         </tbody>
                     </table>
                 </div>
+                <Paginator Page="pagina" PageSize="TamanoPagina" TotalItems="overridesSucursal.Count" OnPageChanged="IrPagina" />
             </div>
         </div>
     }
@@ -189,6 +190,10 @@ else
     private bool guardando;
     private string? error;
     private string? mensaje;
+    private int pagina = 1;
+    private const int TamanoPagina = 20;
+    private IEnumerable<ConfiguracionReposicionSucursalDto> OverridesPagina => overridesSucursal.Skip((Math.Max(1, pagina) - 1) * TamanoPagina).Take(TamanoPagina);
+    private void IrPagina(int nuevaPagina) => pagina = Math.Max(1, nuevaPagina);
 
     private string nombreSucursal => sucursales.FirstOrDefault(x => x.Id == sucursalId)?.Nombre ?? string.Empty;
 
@@ -280,6 +285,7 @@ else
     private async Task CargarOverrides()
     {
         overridesSucursal = [];
+        pagina = 1;
 
         if (sucursalId <= 0)
             return;
