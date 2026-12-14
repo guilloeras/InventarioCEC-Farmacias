@@ -12,6 +12,8 @@
         <p class="page-subtitle">Calculadas a partir de umbrales, demanda, stock en pedido y tiempos de entrega.</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-success btn-sm" @onclick='() => Exportar("xlsx")' disabled="@(exportando || sugerencias is null)">Excel</button>
+        <button class="btn btn-outline-secondary btn-sm" @onclick='() => Exportar("pdf")' disabled="@(exportando || sugerencias is null)">PDF</button>
         <button class="btn btn-outline-secondary" @onclick="Imprimir">Imprimir</button>
         <button class="btn btn-outline-secondary" @onclick="Cargar" disabled="@cargando">Actualizar</button>
     </div>
@@ -288,6 +290,7 @@ else
     private int proveedorId;
     private bool incluirSinProveedor = true;
     private bool cargando;
+    private bool exportando;
     private string? error;
     private string? mensaje;
     private string? textoCopiaManual;
@@ -319,6 +322,34 @@ else
         catch (Exception ex)
         {
             error = ex.Message;
+        }
+    }
+
+    private async Task Exportar(string formato)
+    {
+        if (sucursalId <= 0)
+        {
+            error = "Seleccione una sucursal para exportar.";
+            return;
+        }
+
+        exportando = true;
+        error = null;
+        try
+        {
+            var query = $"/api/reposicion/sugerencias/export?formato={formato}&sucursalId={sucursalId}&incluirSinProveedor={incluirSinProveedor.ToString().ToLowerInvariant()}";
+            if (proveedorId > 0) query += $"&proveedorId={proveedorId}";
+            var file = await Api.DownloadAsync(query);
+            var base64 = Convert.ToBase64String(file.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", file.FileName, file.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            exportando = false;
         }
     }
 
@@ -661,3 +692,4 @@ else
         public decimal Costo => Cantidad * (PrecioCompra ?? 0m);
     }
 }
+

@@ -714,6 +714,7 @@ Endpoints de exportación (respetan los mismos filtros/orden que el listado y lo
 | `GET /api/ordenes-compra/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `buscar`, `estado`, `proveedorId`, `sucursalSolicitanteId`. |
 | `GET /api/usuarios/export` | `Usuarios.Administrar` | `xlsx`, `pdf` | Filtros: `buscar`, `rol`, `activo`. |
 | `GET /api/convenios/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `buscar`, `activo`. |
+| `GET /api/reposicion/sugerencias/export` | `Inventario.Ver` | `xlsx`, `pdf` | Filtros: `sucursalId`, `proveedorId`, `incluirSinProveedor`. Requiere `sucursalId > 0`. |
 
 Parámetro común: `formato=xlsx|pdf`. Ejemplo:
 
@@ -732,4 +733,5 @@ curl -H "Authorization: Bearer $TOKEN" -o stock.xlsx "http://localhost:5283/api/
 - `GET /swagger` → HTTP 200, título `Inventario API`, OpenAPI 3.1.1.
 - `GET /openapi/v1.json` → 88 operaciones (antes 83; se sumaron los 5 endpoints del catálogo de motivos).
 - Ejemplos de traspaso y `salidas-fefo` ejecutados contra la API en vivo, con movimientos visibles en `/api/inventario/kardex`.
+
 

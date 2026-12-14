@@ -9,7 +9,7 @@ namespace Inventario.Api.Controllers;
 [ApiController]
 [Route("api/reposicion")]
 [Authorize(Policy = PermisosSistema.OperacionInventario)]
-public sealed class ReposicionController(IReposicionService reposicionService) : ControllerBase
+public sealed partial class ReposicionController(IReposicionService reposicionService) : ControllerBase
 {
     [HttpGet("sugerencias")]
     [ProducesResponseType<SugerenciasReposicionDto>(StatusCodes.Status200OK)]
@@ -27,3 +27,4 @@ public sealed class ReposicionController(IReposicionService reposicionService) :
             cancellationToken));
     }
 }
+
