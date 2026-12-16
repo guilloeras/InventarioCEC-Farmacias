@@ -1,0 +1,288 @@
+@page "/integraciones/mapeos"
+@attribute [Authorize(Policy = PermisosWeb.IntegracionesVer)]
+@inject IApiClient Api
+
+<PageTitle>Mapeos de integración</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Mapeos de artículos externos</h1>
+        <p class="page-subtitle">Relaciona códigos del POS/HIS con artículos internos. Los mapeos por sucursal tienen prioridad.</p>
+    </div>
+    <AuthorizeView Policy="@PermisosWeb.IntegracionesMapeosAdministrar">
+        <Authorized>
+            <button class="btn btn-primary" @onclick="Nuevo">Nuevo mapeo</button>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-danger">@error</div>
+}
+@if (!string.IsNullOrWhiteSpace(mensaje))
+{
+    <div class="alert alert-success">@mensaje</div>
+}
+
+@if (mostrarFormulario)
+{
+    <div class="card mb-4">
+        <div class="card-header">@(editId.HasValue ? "Editar mapeo" : "Nuevo mapeo")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Sistema</label>
+                    <select class="form-select" @bind="form.Sistema">
+                        <option value="">Seleccione...</option>
+                        <option value="POS">POS</option>
+                        <option value="HIS">HIS</option>
+                        <option value="MOSTRADOR">MOSTRADOR</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Código externo</label>
+                    <input class="form-control" @bind="form.CodigoExterno" maxlength="80" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Artículo interno</label>
+                    <select class="form-select" @bind="form.ArticuloId">
+                        <option value="0">Seleccione...</option>
+                        @foreach (var articulo in articulos)
+                        {
+                            <option value="@articulo.Id">@articulo.Codigo - @articulo.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Sucursal (opcional)</label>
+                    <select class="form-select" @bind="form.SucursalId">
+                        <option value="">Todas / global</option>
+                        @foreach (var sucursal in sucursales)
+                        {
+                            <option value="@sucursal.Id">@sucursal.Codigo - @sucursal.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="mapeo-activo" @bind="form.Activo" />
+                        <label class="form-check-label" for="mapeo-activo">Activo</label>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-3">
+                <button class="btn btn-primary" @onclick="Guardar" disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</button>
+                <button class="btn btn-outline-secondary" @onclick="Cancelar" disabled="@guardando">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="card-body">
+        <div class="row g-2 mb-3">
+            <div class="col-md-3">
+                <select class="form-select" @bind="filtroSistema">
+                    <option value="">Todos los sistemas</option>
+                    <option value="POS">POS</option>
+                    <option value="HIS">HIS</option>
+                    <option value="MOSTRADOR">MOSTRADOR</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="filtroActivo">
+                    <option value="">Todos</option>
+                    <option value="true">Activos</option>
+                    <option value="false">Inactivos</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <input class="form-control" placeholder="Buscar por código externo o artículo" @bind="filtroBuscar" />
+            </div>
+            <div class="col-md-2 d-grid">
+                <button class="btn btn-outline-primary" @onclick="() => Cargar(1)">Buscar</button>
+            </div>
+        </div>
+
+        @if (cargando)
+        {
+            <p class="text-muted mb-0">Cargando...</p>
+        }
+        else if (resultado is null || resultado.Items.Count == 0)
+        {
+            <p class="text-muted mb-0">No hay mapeos registrados.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>Sistema</th>
+                            <th>Código externo</th>
+                            <th>Artículo interno</th>
+                            <th>Sucursal</th>
+                            <th>Activo</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in resultado.Items)
+                        {
+                            <tr>
+                                <td>@item.Sistema</td>
+                                <td><code>@item.CodigoExterno</code></td>
+                                <td>@item.ArticuloCodigo - @item.ArticuloNombre</td>
+                                <td>@(item.SucursalNombre ?? "Global")</td>
+                                <td>@(item.Activo ? "Sí" : "No")</td>
+                                <td class="text-end">
+                                    <AuthorizeView Policy="@PermisosWeb.IntegracionesMapeosAdministrar">
+                                        <Authorized>
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(item)">Editar</button>
+                                            @if (item.Activo)
+                                            {
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => Desactivar(item.Id)">Desactivar</button>
+                                            }
+                                        </Authorized>
+                                    </AuthorizeView>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Paginator Page="resultado.Page" PageSize="resultado.PageSize" TotalItems="resultado.TotalItems" OnPageChanged="Cargar" />
+        }
+    </div>
+</div>
+
+@code {
+    private readonly List<SucursalDto> sucursales = [];
+    private readonly List<ArticuloDto> articulos = [];
+    private PagedResult<MapeoArticuloExternoDtoWeb>? resultado;
+    private MapeoArticuloExternoFormWeb form = new();
+    private int? editId;
+    private bool mostrarFormulario;
+    private bool cargando;
+    private bool guardando;
+    private string? error;
+    private string? mensaje;
+    private string filtroSistema = string.Empty;
+    private string filtroActivo = string.Empty;
+    private string filtroBuscar = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales.AddRange(await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? []);
+            var paginaArticulos = await Api.GetAsync<PagedResult<ArticuloDto>>("/api/articulos?activo=true&pageSize=500");
+            articulos.AddRange(paginaArticulos?.Items ?? []);
+            await Cargar(1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Cargar(int pagina)
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            var query = $"/api/integraciones/mapeos?page={pagina}&pageSize=50";
+            if (!string.IsNullOrWhiteSpace(filtroSistema)) query += $"&sistema={Uri.EscapeDataString(filtroSistema.Trim())}";
+            if (!string.IsNullOrWhiteSpace(filtroActivo)) query += $"&activo={Uri.EscapeDataString(filtroActivo)}";
+            if (!string.IsNullOrWhiteSpace(filtroBuscar)) query += $"&buscar={Uri.EscapeDataString(filtroBuscar.Trim())}";
+            resultado = await Api.GetAsync<PagedResult<MapeoArticuloExternoDtoWeb>>(query);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void Nuevo()
+    {
+        editId = null;
+        form = new MapeoArticuloExternoFormWeb { Activo = true };
+        mostrarFormulario = true;
+        mensaje = null;
+        error = null;
+    }
+
+    private void Editar(MapeoArticuloExternoDtoWeb item)
+    {
+        editId = item.Id;
+        form = new MapeoArticuloExternoFormWeb
+        {
+            Sistema = item.Sistema,
+            CodigoExterno = item.CodigoExterno,
+            ArticuloId = item.ArticuloId,
+            SucursalId = item.SucursalId,
+            Activo = item.Activo
+        };
+        mostrarFormulario = true;
+        mensaje = null;
+        error = null;
+    }
+
+    private void Cancelar()
+    {
+        mostrarFormulario = false;
+        editId = null;
+        form = new MapeoArticuloExternoFormWeb();
+    }
+
+    private async Task Guardar()
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Sistema) || string.IsNullOrWhiteSpace(form.CodigoExterno) || form.ArticuloId <= 0)
+                throw new InvalidOperationException("Sistema, código externo y artículo son obligatorios.");
+
+            if (editId.HasValue)
+                await Api.PutAsync<MapeoArticuloExternoFormWeb, MapeoArticuloExternoDtoWeb>($"/api/integraciones/mapeos/{editId.Value}", form);
+            else
+                await Api.PostAsync<MapeoArticuloExternoFormWeb, MapeoArticuloExternoDtoWeb>("/api/integraciones/mapeos", form);
+
+            mensaje = "Mapeo guardado correctamente.";
+            mostrarFormulario = false;
+            await Cargar(resultado?.Page ?? 1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task Desactivar(int id)
+    {
+        error = null;
+        mensaje = null;
+        try
+        {
+            await Api.DeleteAsync($"/api/integraciones/mapeos/{id}");
+            mensaje = "Mapeo desactivado.";
+            await Cargar(resultado?.Page ?? 1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

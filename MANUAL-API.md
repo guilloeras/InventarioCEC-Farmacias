@@ -115,14 +115,18 @@ convención que consumen las políticas:
 | `OrdenesCompra.Administrar` | Administrar órdenes de compra | Reposición |
 | `Inventario.Administrar` | Administrar entradas y traspasos | Inventario |
 | `Apariencia.Administrar` | Administrar logo, colores y tema | Configuración |
+| `Integraciones.Ver` | Ver integraciones y consumos externos | Integraciones |
+| `Integraciones.Consumir` | Recibir consumos externos de POS/HIS | Integraciones |
+| `Integraciones.Revertir` | Revertir consumos externos | Integraciones |
+| `Integraciones.Mapeos.Administrar` | Administrar mapeos de integración | Integraciones |
 
 Perfiles semilla:
 
 | Perfil | Permisos |
 |---|---|
-| `AdministradorClinico` | Los 14. Es administrador. |
-| `JefeBodega` | `OperacionInventario`, `GestionBodega`, `ReportesFinancieros`, `Proveedores.Administrar`, `Reposicion.Administrar`, `OrdenesCompra.Administrar`, `Inventario.Administrar`. |
-| `CajeroFarmacia` | Solo `OperacionInventario`. Puede vender/descontar stock, pero no administrar bodega ni precios. |
+| `AdministradorClinico` | Los 18. Es administrador. |
+| `JefeBodega` | `OperacionInventario`, `GestionBodega`, `ReportesFinancieros`, `Proveedores.Administrar`, `Reposicion.Administrar`, `OrdenesCompra.Administrar`, `Inventario.Administrar`, `Integraciones.Ver`, `Integraciones.Consumir`, `Integraciones.Revertir`, `Integraciones.Mapeos.Administrar`. |
+| `CajeroFarmacia` | `OperacionInventario`, `Integraciones.Ver`, `Integraciones.Consumir`, `Integraciones.Revertir`. Puede operar mostrador/fallback, pero no administrar mapeos ni bodega. |
 
 Notas sobre los permisos:
 
@@ -722,7 +726,113 @@ Parámetro común: `formato=xlsx|pdf`. Ejemplo:
 curl -H "Authorization: Bearer $TOKEN" -o stock.xlsx "http://localhost:5283/api/inventario/stock/export?formato=xlsx&soloConStock=true"
 ```
 
-## 11. Verificación realizada
+## 11. Integraciones POS/HIS - consumo externo (/api/integraciones/ventas)
+
+> Capa agnóstica al POS/HIS: el sistema externo es la fuente de verdad de la venta; la API es la fuente de verdad del inventario (lote FEFO, vencimiento, costo, kardex). **Idempotente** por (sistema, referenciaExterna): reenviar la misma referencia no descuenta stock dos veces.
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| POST | /api/integraciones/ventas/consumo | Integraciones.Consumir | Registra consumo de venta externa, descuenta FEFO y escribe kardex. Si el error es procesable (mapeo/stock/validación), se persiste como `Pendiente` para reintento. |
+| GET | /api/integraciones/ventas/consumo/{sistema}/{referenciaExterna} | Integraciones.Ver | Consulta un consumo por referencia. |
+| POST | /api/integraciones/ventas/consumo/{sistema}/{referenciaExterna}/reintentar | Integraciones.Consumir | Reintenta un consumo `Pendiente`/`Rechazado` usando las líneas almacenadas. |
+| POST | /api/integraciones/ventas/reversion | Integraciones.Revertir | Revierte total o parcialmente un consumo procesado (devolución al lote original). |
+| GET | /api/integraciones/ventas/reversion/{sistema}/{referenciaReversion}?referenciaConsumo= | Integraciones.Ver | Consulta una reversión por referencia. |
+| GET | /api/integraciones/ventas/consumos | Integraciones.Ver | Lista consumos (paginado, filtros). |
+| GET | /api/integraciones/ventas/consumos/export?formato=xlsx\|pdf | Integraciones.Ver | Exporta consumos con los mismos filtros. |
+
+### Mapeos de artículos externos (/api/integraciones/mapeos)
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | /api/integraciones/mapeos | Integraciones.Ver | Lista mapeos (paginado; filtros `sistema`, `activo`, `buscar`, `articuloId`, `sucursalId`). |
+| GET | /api/integraciones/mapeos/{id} | Integraciones.Ver | Obtiene un mapeo. |
+| POST | /api/integraciones/mapeos | Integraciones.Mapeos.Administrar | Crea mapeo (sistema + código externo + artículo; sucursal opcional). |
+| PUT | /api/integraciones/mapeos/{id} | Integraciones.Mapeos.Administrar | Actualiza mapeo. |
+| DELETE | /api/integraciones/mapeos/{id} | Integraciones.Mapeos.Administrar | Desactiva mapeo. |
+
+Resolución de artículo: se busca mapeo activo por `(sistema, codigoExterno)` priorizando el de la sucursal; si no hay mapeo, fallback al `Codigo` interno del artículo. Código no resuelto/inactivo => consumo queda `Pendiente` (422 con detalle en respuesta persistida).
+
+### Contrato POST /api/integraciones/ventas/consumo
+
+```json
+{
+  "sistema": "POS",
+  "sucursalId": 1,
+  "sucursalCodigoExterno": "SUC-01",
+  "referenciaExterna": "POS-2026-000987",
+  "fechaEvento": "2026-12-14T10:32:00Z",
+  "observacion": "venta mostrador",
+  "modoImpuesto": "BaseMasImpuesto",
+  "lineas": [
+    {
+      "codigoExterno": "MED-001",
+      "cantidad": 2,
+      "baseImponible": 25000.00,
+      "impuesto": 0.00,
+      "porcentajeImpuesto": 0,
+      "tipoImpuesto": "Exento",
+      "totalLinea": 25000.00,
+      "modoImpuesto": "BaseMasImpuesto"
+    }
+  ]
+}
+```
+
+Notas fiscales (por producto, agnóstico al POS):
+- `modoImpuesto`: `BaseMasImpuesto` (base+IVA separados), `TotalIncluido` (precio final incluye IVA, se desglosa), `CalculadoPorInventario` (usa config fiscal del artículo).
+- `tipoImpuesto`: `Gravado`, `Exento`, `NoObjeto`. Si el POS no envía fiscal, se usa la config del artículo.
+- La API valida cuadre `base + impuesto = total` (tolerancia 0.01). Si no cuadra: consumo rechazado/pendiente según el caso de validación.
+- El IVA **no** entra en costo/kardex/valoración; `costoTotal` es costo de inventario.
+
+Estados de consumo: `Procesado`, `Pendiente`, `Rechazado`, `Revertido`, `ParcialmenteRevertido`.
+- `Procesado` (201 nueva / 200 reenvío idempotente con `idempotente: true`): incluye `lineas[].lotes[]` con lote, vencimiento, cantidad y costo.
+- `Pendiente` (422): se persiste con `mensajeError` e `intentos`; corregir mapeo/stock y llamar a reintentar.
+- Reintento exitoso => pasa a `Procesado`; si falla por causa procesable, queda `Pendiente` con el nuevo error.
+
+### Reversión / anulación (parcial por línea)
+
+```json
+POST /api/integraciones/ventas/reversion
+{
+  "sistema": "POS",
+  "referenciaExterna": "POS-2026-000987",
+  "referenciaReversion": "REV-2026-000987-1",
+  "motivo": "devolución parcial",
+  "lineas": [
+    { "codigoExterno": "MED-001", "cantidad": 1 }
+  ]
+}
+```
+
+- Idempotente por `(referenciaReversion + referenciaConsumo)`: reenvío devuelve la reversión original (`idempotente: true`).
+- Devuelve stock al **lote original** descontado y registra movimiento `DevolucionExterna` en kardex.
+- No permite revertir más de lo vendido ni más de lo pendiente por línea (`cantidad - cantidadRevertida`).
+- Estado del consumo tras reversión: `ParcialmenteRevertido` o `Revertido`.
+
+### Ejemplos curl
+
+```bash
+# Consumo (idempotente)
+curl -X POST http://localhost:5283/api/integraciones/ventas/consumo \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"sistema":"POS","sucursalId":1,"referenciaExterna":"POS-2026-000987","modoImpuesto":"CalculadoPorInventario","lineas":[{"codigoExterno":"DEMO-ART-3","cantidad":1,"precioUnitario":10}]}'
+
+# Reintentar pendiente
+curl -X POST http://localhost:5283/api/integraciones/ventas/consumo/POS/POS-2026-000987/reintentar \
+  -H "Authorization: Bearer $TOKEN"
+
+# Reversión parcial
+curl -X POST http://localhost:5283/api/integraciones/ventas/reversion \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"sistema":"POS","referenciaExterna":"POS-2026-000987","referenciaReversion":"REV-2026-000987-1","lineas":[{"codigoExterno":"DEMO-ART-3","cantidad":1}]}'
+
+# Listar/exportar consumos
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:5283/api/integraciones/ventas/consumos?sistema=POS&estado=Pendiente&page=1&pageSize=50"
+curl -H "Authorization: Bearer $TOKEN" -o consumos.xlsx "http://localhost:5283/api/integraciones/ventas/consumos/export?formato=xlsx"
+```
+
+
+## 12. Verificación realizada
 
 - `dotnet build Inventario.sln --no-restore -v q` → 0 errores, 0 advertencias.
 - `dotnet format Inventario.sln --verify-no-changes --no-restore` → sin cambios.
@@ -733,5 +843,6 @@ curl -H "Authorization: Bearer $TOKEN" -o stock.xlsx "http://localhost:5283/api/
 - `GET /swagger` → HTTP 200, título `Inventario API`, OpenAPI 3.1.1.
 - `GET /openapi/v1.json` → 88 operaciones (antes 83; se sumaron los 5 endpoints del catálogo de motivos).
 - Ejemplos de traspaso y `salidas-fefo` ejecutados contra la API en vivo, con movimientos visibles en `/api/inventario/kardex`.
+
 
 

@@ -20,6 +20,10 @@ public static class PermisosWeb
     public const string OrdenesCompraAdministrar = "OrdenesCompra.Administrar";
     public const string InventarioAdministrar = "Inventario.Administrar";
     public const string AparienciaAdministrar = "Apariencia.Administrar";
+    public const string IntegracionesVer = "Integraciones.Ver";
+    public const string IntegracionesConsumir = "Integraciones.Consumir";
+    public const string IntegracionesRevertir = "Integraciones.Revertir";
+    public const string IntegracionesMapeosAdministrar = "Integraciones.Mapeos.Administrar";
 
     public static readonly IReadOnlyList<string> TodosLosCodigos =
     [
@@ -36,6 +40,10 @@ public static class PermisosWeb
         ReposicionAdministrar,
         OrdenesCompraAdministrar,
         InventarioAdministrar,
-        AparienciaAdministrar
+        AparienciaAdministrar,
+        IntegracionesVer,
+        IntegracionesConsumir,
+        IntegracionesRevertir,
+        IntegracionesMapeosAdministrar
     ];
 }

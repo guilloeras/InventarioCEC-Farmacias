@@ -111,6 +111,23 @@
                         <span class="bi bi-sliders-nav-menu" aria-hidden="true"></span> Configuración
                     </NavLink>
                 </div>
+                <AuthorizeView Policy="@PermisosWeb.IntegracionesVer">
+                    <Authorized Context="ctxIntegraciones">
+                        <div class="nav-item px-3 mt-3">
+                            <span class="nav-link nav-section">Integraciones</span>
+                        </div>
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="integraciones/consumos">
+                                <span class="bi bi-journal-text-nav-menu" aria-hidden="true"></span> Consumos POS/HIS
+                            </NavLink>
+                        </div>
+                        <div class="nav-item px-3">
+                            <NavLink class="nav-link" href="integraciones/mapeos">
+                                <span class="bi bi-link-nav-menu" aria-hidden="true"></span> Mapeos artículos
+                            </NavLink>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
                 <div class="nav-item px-3 mt-3">
                     <span class="nav-link nav-section">Administración</span>
                 </div>

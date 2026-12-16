@@ -15,8 +15,8 @@
 </div>
 
 <div class="alert alert-info no-imprimir">
-    La venta descuenta el stock por FEFO y deja constancia en el kardex. El precio y el total son
-    informativos en esta fase: aún no se persiste una venta con cliente, impuestos ni forma de pago.
+    Esta pantalla es el fallback <strong>MOSTRADOR</strong> cuando no hay HIS/POS. Registra el consumo por la integración
+    interna (idempotente por referencia), descuenta FEFO y deja kardex. El impuesto se calcula según la configuración fiscal del artículo.
 </div>
 
 @if (mensaje is not null)
@@ -33,42 +33,48 @@
 {
     <div class="card mb-4 recibo-venta">
         <div class="card-header d-flex justify-content-between align-items-center">
-            <span>Recibo de venta @resultado.Referencia</span>
+            <span>Recibo de venta @resultado.ReferenciaExterna</span>
             <button class="btn btn-sm btn-outline-primary no-imprimir" @onclick="Imprimir">Imprimir recibo</button>
         </div>
         <div class="card-body">
             <p class="recibo-empresa">@Apariencia.Actual.NombreAplicacion</p>
-            <p>Sucursal: @NombreSucursal(resultado.SucursalId) | Fecha: @resultado.FechaMovimiento.LocalDateTime</p>
-            <p>Artículo: @NombreArticulo(resultado.ArticuloId) | Cantidad: @resultado.CantidadSolicitada</p>
-            <p>Precio unitario (informativo): @(precioVenta.ToString("N2")) | Total de venta (informativo): @((precioVenta * resultado.CantidadSolicitada).ToString("N2"))</p>
-            <p>Costo de inventario: @resultado.CostoTotal.ToString("N2")</p>
+            <p>Sucursal: @resultado.SucursalNombre | Fecha: @resultado.FechaProcesado.LocalDateTime</p>
+            <p>Estado: <strong>@resultado.Estado</strong> @(resultado.Idempotente ? "(idempotente)" : string.Empty)</p>
+            @if (!string.IsNullOrWhiteSpace(resultado.MensajeError))
+            {
+                <div class="alert alert-warning">Pendiente: @resultado.MensajeError</div>
+            }
+            @foreach (var linea in resultado.Lineas)
+            {
+                <p>Artículo: @linea.ArticuloCodigo - @linea.ArticuloNombre | Cantidad: @linea.Cantidad</p>
+                <p>Base: @linea.BaseImponible.ToString("N2") | Impuesto: @linea.Impuesto.ToString("N2") | Total: @linea.TotalLinea.ToString("N2")</p>
+                <p>Costo de inventario: @linea.CostoTotal.ToString("N2")</p>
 
-            <h5>Lotes descontados por FEFO</h5>
-            <table class="table table-sm">
-                <thead>
-                    <tr>
-                        <th>Lote</th>
-                        <th>Vence</th>
-                        <th>Cantidad</th>
-                        <th>Costo unitario</th>
-                        <th>Saldo anterior</th>
-                        <th>Saldo posterior</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var movimiento in resultado.Movimientos)
-                    {
+                <h5>Lotes descontados por FEFO</h5>
+                <table class="table table-sm">
+                    <thead>
                         <tr>
-                            <td>@movimiento.CodigoLote</td>
-                            <td>@movimiento.FechaVencimiento</td>
-                            <td>@movimiento.Cantidad</td>
-                            <td>@movimiento.CostoUnitario.ToString("N2")</td>
-                            <td>@movimiento.SaldoAnterior</td>
-                            <td>@movimiento.SaldoPosterior</td>
+                            <th>Lote</th>
+                            <th>Vence</th>
+                            <th>Cantidad</th>
+                            <th>Costo unitario</th>
+                            <th>Costo línea</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach (var lote in linea.Lotes)
+                        {
+                            <tr>
+                                <td>@lote.CodigoLote</td>
+                                <td>@lote.FechaVencimiento</td>
+                                <td>@lote.Cantidad</td>
+                                <td>@lote.CostoUnitario.ToString("N2")</td>
+                                <td>@lote.CostoLinea.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
             <button class="btn btn-primary no-imprimir" @onclick="Nuevo">Registrar otra venta</button>
         </div>
     </div>
@@ -175,15 +181,17 @@
     {
         if (form is null) return;
         form.ArticuloId = id;
+        codigoArticuloSeleccionado = articulos.FirstOrDefault(x => x.Id == id)?.Codigo;
         await CargarDatosArticulo();
     }
     private List<StockLoteDto> lotes = [];
     private VentaForm? form;
-    private SalidaFefoResultado? resultado;
+    private ConsumoExternoResultadoWeb? resultado;
     private int stockDisponible;
     private decimal? precioMinimo;
     private decimal precioVenta;
     private string modoPrecios = "Manual";
+    private string? codigoArticuloSeleccionado;
     private bool cargandoDatos;
     private bool guardando;
     private string? error;
@@ -213,6 +221,7 @@
         precioMinimo = null;
         precioVenta = 0;
         modoPrecios = "Manual";
+        codigoArticuloSeleccionado = null;
         error = null;
         mensaje = null;
     }
@@ -304,18 +313,38 @@
                 form.Referencia = GenerarReferencia();
             }
 
-            var request = new SalidaFefoRequest
+            var articulo = articulos.FirstOrDefault(x => x.Id == form.ArticuloId);
+            if (articulo is null)
+                throw new InvalidOperationException("Seleccione un artículo válido.");
+
+            var request = new ConsumoExternoRequestWeb
             {
+                Sistema = "MOSTRADOR",
                 SucursalId = form.SucursalId,
-                ArticuloId = form.ArticuloId,
-                Cantidad = form.Cantidad,
-                Referencia = form.Referencia.Trim(),
-                Observacion = form.Observacion
+                ReferenciaExterna = form.Referencia.Trim(),
+                FechaEvento = DateTimeOffset.Now,
+                Observacion = form.Observacion,
+                ModoImpuesto = "CalculadoPorInventario",
+                Lineas =
+                [
+                    new ConsumoExternoLineaRequestWeb
+                    {
+                        CodigoExterno = articulo.Codigo,
+                        Cantidad = form.Cantidad,
+                        PrecioUnitario = form.PrecioUnitario,
+                        ModoImpuesto = "CalculadoPorInventario"
+                    }
+                ]
             };
 
-            resultado = await Api.PostAsync<SalidaFefoRequest, SalidaFefoResultado>("/api/inventario/salidas-fefo", request);
+            resultado = await Api.PostAsync<ConsumoExternoRequestWeb, ConsumoExternoResultadoWeb>("/api/integraciones/ventas/consumo", request);
+            if (resultado is null)
+                throw new InvalidOperationException("La API no devolvió el resultado del consumo.");
+
             precioVenta = form.PrecioUnitario;
-            mensaje = "Venta registrada correctamente.";
+            mensaje = resultado.Idempotente
+                ? "La referencia ya existía; se recuperó el resultado original (idempotente)."
+                : "Venta registrada correctamente.";
             form = null;
             lotes = [];
         }

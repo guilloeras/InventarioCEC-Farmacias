@@ -1,3 +1,5 @@
+using Inventario.Api.Domain.Enums;
+
 namespace Inventario.Api.Domain.Entities;
 
 public sealed class Articulo
@@ -14,6 +16,8 @@ public sealed class Articulo
     public bool RequiereReceta { get; set; }
     public int StockMinimo { get; set; }
     public decimal CostoCompra { get; set; }
+    public TipoImpuestoArticulo TipoImpuesto { get; set; } = TipoImpuestoArticulo.Exento;
+    public decimal? PorcentajeImpuesto { get; set; }
     public string CamposPersonalizadosJson { get; set; } = "{}";
     public bool Activo { get; set; } = true;
     public byte[] RowVersion { get; set; } = [];
@@ -29,3 +33,4 @@ public sealed class Articulo
     public ICollection<ConfiguracionReposicionSucursal> ConfiguracionesReposicionSucursal { get; set; } = [];
     public ICollection<OrdenCompraLinea> LineasOrdenCompra { get; set; } = [];
 }
+

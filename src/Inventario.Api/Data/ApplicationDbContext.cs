@@ -32,6 +32,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<RecepcionOrdenCompra> RecepcionesOrdenCompra => Set<RecepcionOrdenCompra>();
     public DbSet<RecepcionOrdenCompraDetalle> RecepcionesOrdenCompraDetalle => Set<RecepcionOrdenCompraDetalle>();
     public DbSet<ConfiguracionApariencia> ConfiguracionesApariencia => Set<ConfiguracionApariencia>();
+    public DbSet<IntegracionSistema> IntegracionesSistemas => Set<IntegracionSistema>();
+    public DbSet<MapeoArticuloExterno> MapeosArticulosExternos => Set<MapeoArticuloExterno>();
+    public DbSet<ConsumoExterno> ConsumosExternos => Set<ConsumoExterno>();
+    public DbSet<ConsumoExternoLinea> ConsumosExternosLineas => Set<ConsumoExternoLinea>();
+    public DbSet<ConsumoExternoReversion> ConsumosExternosReversiones => Set<ConsumoExternoReversion>();
+    public DbSet<ConsumoExternoReversionLinea> ConsumosExternosReversionesLineas => Set<ConsumoExternoReversionLinea>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -46,6 +52,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Codigo).HasMaxLength(30).IsRequired();
             entity.Property(x => x.Nombre).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.CodigoExterno).HasMaxLength(60);
             entity.Property(x => x.Direccion).HasMaxLength(250);
             entity.Property(x => x.Activo).HasDefaultValue(true);
             entity.Property(x => x.RowVersion).IsRowVersion();
@@ -156,6 +163,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.UnidadMedida).HasMaxLength(30).IsRequired().HasDefaultValue("UNIDAD");
             entity.Property(x => x.StockMinimo).HasDefaultValue(0);
             entity.Property(x => x.CostoCompra).HasPrecision(18, 4).HasDefaultValue(0m);
+            entity.Property(x => x.TipoImpuesto).HasConversion<int>().HasDefaultValue(Domain.Enums.TipoImpuestoArticulo.Exento);
+            entity.Property(x => x.PorcentajeImpuesto).HasPrecision(5, 2);
             entity.Property(x => x.CamposPersonalizadosJson)
                 .HasColumnType("nvarchar(max)")
                 .IsRequired()
@@ -790,5 +799,119 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             entity.Property(x => x.ColorTextoOscuro).HasMaxLength(7).IsRequired();
             entity.Property(x => x.ColorBordeOscuro).HasMaxLength(7).IsRequired();
         });
+
+        modelBuilder.Entity<IntegracionSistema>(entity =>
+        {
+            entity.ToTable("IntegracionSistema");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Codigo).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.Nombre).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.ApiKeyHash).HasMaxLength(200);
+            entity.Property(x => x.Activo).HasDefaultValue(true);
+            entity.Property(x => x.ModoImpuestoPorDefecto).HasConversion<int>().HasDefaultValue(ModoImpuestoConsumo.CalculadoPorInventario);
+            entity.Property(x => x.RowVersion).IsRowVersion();
+            entity.HasIndex(x => x.Codigo, "UX_IntegracionSistema_Codigo").IsUnique();
+        });
+
+        modelBuilder.Entity<MapeoArticuloExterno>(entity =>
+        {
+            entity.ToTable("MapeoArticuloExterno");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.CodigoExterno).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.Activo).HasDefaultValue(true);
+            entity.Property(x => x.RowVersion).IsRowVersion();
+            entity.HasIndex(x => new { x.IntegracionSistemaId, x.CodigoExterno, x.SucursalId }, "UX_MapeoArticuloExterno_Sistema_Codigo_Sucursal").IsUnique();
+            entity.HasIndex(x => new { x.ArticuloId, x.Activo }, "IX_MapeoArticuloExterno_Articulo_Activo");
+            entity.HasOne(x => x.IntegracionSistema).WithMany(x => x.Mapeos).HasForeignKey(x => x.IntegracionSistemaId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Articulo).WithMany().HasForeignKey(x => x.ArticuloId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Sucursal).WithMany(x => x.MapeosArticulosExternos).HasForeignKey(x => x.SucursalId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ConsumoExterno>(entity =>
+        {
+            entity.ToTable("ConsumoExterno", table =>
+            {
+                table.HasCheckConstraint("CK_ConsumoExterno_Total", "[Total] >= 0");
+                table.HasCheckConstraint("CK_ConsumoExterno_CostoTotal", "[CostoTotal] >= 0");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ReferenciaExterna).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.FechaEvento).HasPrecision(7);
+            entity.Property(x => x.FechaProcesado).HasPrecision(7);
+            entity.Property(x => x.Estado).HasConversion<int>();
+            entity.Property(x => x.Total).HasPrecision(18, 2);
+            entity.Property(x => x.CostoTotal).HasPrecision(18, 4);
+            entity.Property(x => x.MensajeError).HasMaxLength(1000);
+            entity.Property(x => x.Observacion).HasMaxLength(500);
+            entity.Property(x => x.Intentos).HasDefaultValue(0);
+            entity.Property(x => x.RowVersion).IsRowVersion();
+            entity.HasIndex(x => new { x.IntegracionSistemaId, x.ReferenciaExterna }, "UX_ConsumoExterno_Sistema_Referencia").IsUnique();
+            entity.HasIndex(x => new { x.SucursalId, x.FechaEvento }, "IX_ConsumoExterno_Sucursal_Fecha");
+            entity.HasIndex(x => new { x.Estado, x.FechaEvento }, "IX_ConsumoExterno_Estado_Fecha");
+            entity.HasOne(x => x.IntegracionSistema).WithMany(x => x.Consumos).HasForeignKey(x => x.IntegracionSistemaId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Sucursal).WithMany(x => x.ConsumosExternos).HasForeignKey(x => x.SucursalId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ConsumoExternoLinea>(entity =>
+        {
+            entity.ToTable("ConsumoExternoLinea", table =>
+            {
+                table.HasCheckConstraint("CK_ConsumoExternoLinea_Cantidad", "[Cantidad] > 0");
+                table.HasCheckConstraint("CK_ConsumoExternoLinea_Valores", "[BaseImponible] >= 0 AND [Impuesto] >= 0 AND [TotalLinea] >= 0 AND [CostoLinea] >= 0");
+                table.HasCheckConstraint("CK_ConsumoExternoLinea_Revertida", "[CantidadRevertida] >= 0 AND [CantidadRevertida] <= [Cantidad]");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.CodigoExterno).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.CodigoLote).HasMaxLength(60);
+            entity.Property(x => x.MensajeError).HasMaxLength(500);
+            entity.Property(x => x.CantidadRevertida).HasDefaultValue(0);
+            entity.Property(x => x.PrecioUnitario).HasPrecision(18, 4);
+            entity.Property(x => x.BaseImponible).HasPrecision(18, 4);
+            entity.Property(x => x.Impuesto).HasPrecision(18, 4);
+            entity.Property(x => x.PorcentajeImpuesto).HasPrecision(5, 2);
+            entity.Property(x => x.TipoImpuesto).HasConversion<int>();
+            entity.Property(x => x.ModoImpuesto).HasConversion<int>();
+            entity.Property(x => x.TotalLinea).HasPrecision(18, 4);
+            entity.Property(x => x.CostoUnitario).HasPrecision(18, 4);
+            entity.Property(x => x.CostoLinea).HasPrecision(18, 4);
+            entity.HasIndex(x => new { x.ConsumoExternoId, x.ArticuloId }, "IX_ConsumoExternoLinea_Consumo_Articulo");
+            entity.HasOne(x => x.ConsumoExterno).WithMany(x => x.Lineas).HasForeignKey(x => x.ConsumoExternoId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Articulo).WithMany().HasForeignKey(x => x.ArticuloId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Lote).WithMany().HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ConsumoExternoReversion>(entity =>
+        {
+            entity.ToTable("ConsumoExternoReversion", table =>
+            {
+                table.HasCheckConstraint("CK_ConsumoExternoReversion_Total", "[TotalReintegrado] >= 0");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ReferenciaExterna).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Fecha).HasPrecision(7);
+            entity.Property(x => x.Motivo).HasMaxLength(500);
+            entity.Property(x => x.TotalReintegrado).HasPrecision(18, 2);
+            entity.Property(x => x.RowVersion).IsRowVersion();
+            entity.HasIndex(x => new { x.ConsumoExternoId, x.ReferenciaExterna }, "UX_ConsumoExternoReversion_Consumo_Referencia").IsUnique();
+            entity.HasIndex(x => x.Fecha, "IX_ConsumoExternoReversion_Fecha");
+            entity.HasOne(x => x.ConsumoExterno).WithMany(x => x.Reversiones).HasForeignKey(x => x.ConsumoExternoId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ConsumoExternoReversionLinea>(entity =>
+        {
+            entity.ToTable("ConsumoExternoReversionLinea", table =>
+            {
+                table.HasCheckConstraint("CK_ConsumoExternoReversionLinea_Cantidad", "[Cantidad] > 0");
+                table.HasCheckConstraint("CK_ConsumoExternoReversionLinea_Monto", "[MontoReintegrado] >= 0 AND [CostoUnitario] >= 0");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.MontoReintegrado).HasPrecision(18, 4);
+            entity.Property(x => x.CostoUnitario).HasPrecision(18, 4);
+            entity.HasIndex(x => new { x.ReversionId, x.ConsumoExternoLineaId }, "IX_ConsumoExternoReversionLinea_Reversion_Linea");
+            entity.HasOne(x => x.Reversion).WithMany(x => x.Lineas).HasForeignKey(x => x.ReversionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.ConsumoExternoLinea).WithMany(x => x.Reversiones).HasForeignKey(x => x.ConsumoExternoLineaId).OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }
+

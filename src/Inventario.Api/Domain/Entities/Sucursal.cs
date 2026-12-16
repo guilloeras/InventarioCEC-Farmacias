@@ -7,6 +7,7 @@ public sealed class Sucursal
     public int Id { get; set; }
     public string Codigo { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
+    public string? CodigoExterno { get; set; }
     public TipoSucursal Tipo { get; set; }
     public string? Direccion { get; set; }
     public bool Activo { get; set; } = true;
@@ -20,4 +21,7 @@ public sealed class Sucursal
     public ICollection<ConfiguracionReposicionSucursal> ConfiguracionesReposicion { get; set; } = [];
     public ICollection<OrdenCompra> OrdenesCompraSolicitadas { get; set; } = [];
     public ICollection<OrdenCompra> OrdenesCompraRecepcion { get; set; } = [];
+    public ICollection<MapeoArticuloExterno> MapeosArticulosExternos { get; set; } = [];
+    public ICollection<ConsumoExterno> ConsumosExternos { get; set; } = [];
 }
+

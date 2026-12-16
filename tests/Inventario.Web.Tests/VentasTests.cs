@@ -101,28 +101,52 @@ public class VentasTests
                 throw errorEscritura;
             }
 
-            return path == "/api/inventario/salidas-fefo"
-                ? new SalidaFefoResultado
+            return path == "/api/integraciones/ventas/consumo"
+                ? new ConsumoExternoResultadoWeb
                 {
+                    Id = 1,
+                    Sistema = "MOSTRADOR",
+                    ReferenciaExterna = "VENTA-PRUEBA",
                     SucursalId = 2,
-                    ArticuloId = 5,
-                    CantidadSolicitada = 4,
+                    SucursalNombre = "Farmacia 1",
+                    Estado = "Procesado",
+                    FechaEvento = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero),
+                    FechaProcesado = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero),
+                    BaseImponible = 50m,
+                    Impuesto = 0m,
+                    Total = 50m,
                     CostoTotal = 20m,
-                    Referencia = "VENTA-PRUEBA",
-                    FechaMovimiento = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero),
-                    Movimientos =
+                    Idempotente = false,
+                    Intentos = 0,
+                    Lineas =
                     [
-                        new()
+                        new ConsumoExternoLineaResultadoWeb
                         {
-                            SucursalId = 2,
+                            LineaId = 10,
+                            CodigoExterno = "ART-VENTA",
                             ArticuloId = 5,
-                            LoteId = 19,
-                            CodigoLote = "LOTE-FEFO",
-                            FechaVencimiento = new DateOnly(2027, 5, 1),
+                            ArticuloCodigo = "ART-VENTA",
+                            ArticuloNombre = "Paracetamol",
                             Cantidad = 4,
-                            CostoUnitario = 5m,
-                            SaldoAnterior = 62,
-                            SaldoPosterior = 58
+                            CantidadRevertida = 0,
+                            BaseImponible = 50m,
+                            Impuesto = 0m,
+                            TipoImpuesto = "Exento",
+                            ModoImpuesto = "CalculadoPorInventario",
+                            TotalLinea = 50m,
+                            CostoTotal = 20m,
+                            Lotes =
+                            [
+                                new ConsumoLoteWeb
+                                {
+                                    LoteId = 19,
+                                    CodigoLote = "LOTE-FEFO",
+                                    FechaVencimiento = new DateOnly(2027, 5, 1),
+                                    Cantidad = 4,
+                                    CostoUnitario = 5m,
+                                    CostoLinea = 20m
+                                }
+                            ]
                         }
                     ]
                 }
@@ -165,12 +189,13 @@ public class VentasTests
         Assert.Contains("VENTA-PRUEBA", cut.Markup);
         Assert.Contains("Costo de inventario", cut.Markup);
 
-        var write = Assert.Single(api.Writes, w => w.Path == "/api/inventario/salidas-fefo");
-        var request = Assert.IsType<SalidaFefoRequest>(write.Body);
+        var write = Assert.Single(api.Writes, w => w.Path == "/api/integraciones/ventas/consumo");
+        var request = Assert.IsType<ConsumoExternoRequestWeb>(write.Body);
+        Assert.Equal("MOSTRADOR", request.Sistema);
         Assert.Equal(2, request.SucursalId);
-        Assert.Equal(5, request.ArticuloId);
-        Assert.Equal(4, request.Cantidad);
-        Assert.StartsWith("VENTA-", request.Referencia, StringComparison.Ordinal);
+        Assert.Equal("ART-VENTA", request.Lineas.Single().CodigoExterno);
+        Assert.Equal(4, request.Lineas.Single().Cantidad);
+        Assert.StartsWith("VENTA-", request.ReferenciaExterna, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -189,7 +214,7 @@ public class VentasTests
 
         cut.WaitForAssertion(() => Assert.Contains("Stock FEFO insuficiente", cut.Markup));
         Assert.DoesNotContain("Venta registrada correctamente.", cut.Markup);
-        Assert.Single(api.Writes);
+        Assert.Single(api.Writes, w => w.Path == "/api/integraciones/ventas/consumo");
     }
 
     [Fact]
@@ -204,7 +229,7 @@ public class VentasTests
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Registrar venta").Click();
 
         cut.WaitForAssertion(() => Assert.Contains("Seleccione sucursal y artículo.", cut.Markup));
-        Assert.DoesNotContain(api.Writes, w => w.Path == "/api/inventario/salidas-fefo");
+        Assert.DoesNotContain(api.Writes, w => w.Path == "/api/integraciones/ventas/consumo");
     }
 
     [Fact]

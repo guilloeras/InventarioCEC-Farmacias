@@ -205,6 +205,8 @@ builder.Services.AddScoped<IPerfilService, PerfilService>();
 builder.Services.AddScoped<IPrecioService, PrecioService>();
 builder.Services.AddScoped<IConfiguracionPrecioService, ConfiguracionPrecioService>();
 builder.Services.AddScoped<IAparienciaService, AparienciaService>();
+builder.Services.AddScoped<IIntegracionConsumoService, IntegracionConsumoService>();
+builder.Services.AddScoped<IMapeoArticuloExternoService, MapeoArticuloExternoService>();
 builder.Services.AddScoped<IConvenioService, ConvenioService>();
 builder.Services.AddScoped<IEntradaCompraService, EntradaCompraService>();
 builder.Services.AddScoped<IProveedorService, ProveedorService>();
@@ -268,4 +270,5 @@ await using (var scope = app.Services.CreateAsyncScope())
 await app.RunAsync();
 
 public partial class Program;
+
 

@@ -56,6 +56,18 @@ public interface IInventarioService
         int usuarioId,
         CancellationToken cancellationToken = default);
 
+    Task<(IReadOnlyList<MovimientoFefoDto> Movimientos, decimal CostoTotal)> EjecutarFefoAsync(
+        int sucursalId,
+        int articuloId,
+        int cantidad,
+        Domain.Enums.TipoMovimientoKardex tipoMovimiento,
+        string referencia,
+        string? observacion,
+        int usuarioId,
+        DateTimeOffset fechaMovimiento,
+        DateOnly fechaCorte,
+        CancellationToken cancellationToken = default);
+
     Task<TraspasoResultado> TrasladarAsync(
         TraspasoRequest request,
         int usuarioId,
@@ -87,3 +99,4 @@ public interface IInventarioService
         int id,
         CancellationToken cancellationToken = default);
 }
+

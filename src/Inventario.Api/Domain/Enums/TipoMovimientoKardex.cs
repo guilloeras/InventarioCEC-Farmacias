@@ -10,5 +10,7 @@ public enum TipoMovimientoKardex
     MermaRoturaEmpaque = 6,
     AjustePositivo = 7,
     AjusteNegativo = 8,
-    MermaGeneral = 9
+    MermaGeneral = 9,
+    DevolucionExterna = 10
 }
+

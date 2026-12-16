@@ -42,7 +42,7 @@ public sealed class PerfilesEndpointsTests : IClassFixture<InventarioApiFixture>
         Assert.Contains(perfiles, x => x.Codigo == RolesSistema.JefeBodega);
         Assert.Contains(perfiles, x => x.Codigo == RolesSistema.CajeroFarmacia);
         Assert.NotNull(permisos);
-        Assert.Equal(14, permisos.Count);
+        Assert.Equal(18, permisos.Count);
         Assert.Contains(permisos, x => x.Codigo == PermisosSistema.PreciosAdministrar);
         Assert.Contains(permisos, x => x.Codigo == PermisosSistema.AparienciaAdministrar);
     }
@@ -315,3 +315,4 @@ public sealed class PerfilesEndpointsTests : IClassFixture<InventarioApiFixture>
         };
     }
 }
+

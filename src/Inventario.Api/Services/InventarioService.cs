@@ -713,6 +713,46 @@ public sealed class InventarioService(
         TipoMovimiento = motivo.TipoMovimiento
     };
 
+    public async Task<(IReadOnlyList<MovimientoFefoDto> Movimientos, decimal CostoTotal)> EjecutarFefoAsync(
+        int sucursalId,
+        int articuloId,
+        int cantidad,
+        TipoMovimientoKardex tipoMovimiento,
+        string referencia,
+        string? observacion,
+        int usuarioId,
+        DateTimeOffset fechaMovimiento,
+        DateOnly fechaCorte,
+        CancellationToken cancellationToken = default)
+    {
+        var lineas = await DescontarFefoInternoAsync(
+            sucursalId,
+            articuloId,
+            cantidad,
+            tipoMovimiento,
+            referencia,
+            observacion,
+            usuarioId,
+            fechaMovimiento,
+            fechaCorte,
+            cancellationToken);
+
+        var movimientos = lineas
+            .Select(x => new MovimientoFefoDto(
+                x.Movimiento.SucursalId,
+                x.Movimiento.ArticuloId,
+                x.Movimiento.LoteId,
+                x.CodigoLote,
+                x.FechaVencimiento,
+                x.Movimiento.Cantidad,
+                x.Movimiento.CostoUnitario,
+                x.Movimiento.SaldoAnterior,
+                x.Movimiento.SaldoPosterior))
+            .ToList();
+
+        var costoTotal = movimientos.Sum(x => x.Cantidad * x.CostoUnitario);
+        return (movimientos, costoTotal);
+    }
     private async Task<List<LineaKardex>> DescontarFefoInternoAsync(
         int sucursalId,
         int articuloId,
@@ -931,6 +971,7 @@ public sealed class InventarioService(
         string CodigoLote,
         DateOnly FechaVencimiento);
 }
+
 
 
 

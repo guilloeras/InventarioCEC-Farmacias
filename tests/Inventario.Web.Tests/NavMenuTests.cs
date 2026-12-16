@@ -35,6 +35,9 @@ public class NavMenuTests
         Assert.Contains("Configuración", cut.Markup);
         Assert.Contains("Perfiles y permisos", cut.Markup);
         Assert.Contains("Apariencia", cut.Markup);
+        Assert.Contains("Integraciones", cut.Markup);
+        Assert.Contains("Consumos POS/HIS", cut.Markup);
+        Assert.Contains("Mapeos artículos", cut.Markup);
         Assert.Contains("Inventario CEC", cut.Markup);
         Assert.DoesNotContain("Iniciar sesión", cut.Markup);
     }

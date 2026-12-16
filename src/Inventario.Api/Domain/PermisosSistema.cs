@@ -21,6 +21,10 @@ public static class PermisosSistema
     public const string OrdenesCompraAdministrar = "OrdenesCompra.Administrar";
     public const string InventarioAdministrar = "Inventario.Administrar";
     public const string AparienciaAdministrar = "Apariencia.Administrar";
+    public const string IntegracionesVer = "Integraciones.Ver";
+    public const string IntegracionesConsumir = "Integraciones.Consumir";
+    public const string IntegracionesRevertir = "Integraciones.Revertir";
+    public const string IntegracionesMapeosAdministrar = "Integraciones.Mapeos.Administrar";
 
     public static readonly IReadOnlyList<(string Codigo, string Nombre, string Modulo)> Definiciones =
     [
@@ -37,9 +41,14 @@ public static class PermisosSistema
         (ReposicionAdministrar, "Administrar reposición", "Reposición"),
         (OrdenesCompraAdministrar, "Administrar órdenes de compra", "Reposición"),
         (InventarioAdministrar, "Administrar entradas y traspasos", "Inventario"),
-        (AparienciaAdministrar, "Administrar logo, colores y tema", "Configuración")
+        (AparienciaAdministrar, "Administrar logo, colores y tema", "Configuración"),
+        (IntegracionesVer, "Ver integraciones y consumos externos", "Integraciones"),
+        (IntegracionesConsumir, "Recibir consumos externos de POS/HIS", "Integraciones"),
+        (IntegracionesRevertir, "Revertir consumos externos", "Integraciones"),
+        (IntegracionesMapeosAdministrar, "Administrar mapeos de integración", "Integraciones")
     ];
 
     public static readonly IReadOnlyList<string> TodosLosCodigos =
         Definiciones.Select(x => x.Codigo).ToArray();
 }
+

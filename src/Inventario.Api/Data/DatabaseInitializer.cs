@@ -18,6 +18,7 @@ public sealed class DatabaseInitializer(
         await dbContext.Database.MigrateAsync(cancellationToken);
         await SeedSucursalesAsync(cancellationToken);
         await SeedCatalogoSeguridadAsync(cancellationToken);
+        await SeedIntegracionesAsync(cancellationToken);
         await SeedMotivosMermaAsync(cancellationToken);
         await SeedAparienciaAsync(cancellationToken);
 
@@ -80,6 +81,8 @@ public sealed class DatabaseInitializer(
             }
         }
 
+        await dbContext.SaveChangesAsync(cancellationToken);
+
         var definicionesPerfiles = new (string Codigo, string Nombre, string Descripcion, bool EsAdministrador, string[] Permisos)[]
         {
             (RolesSistema.AdministradorClinico, "Administrador Clínico", "Acceso total al sistema", true, [.. PermisosSistema.TodosLosCodigos]),
@@ -91,11 +94,18 @@ public sealed class DatabaseInitializer(
                 PermisosSistema.ProveedoresAdministrar,
                 PermisosSistema.ReposicionAdministrar,
                 PermisosSistema.OrdenesCompraAdministrar,
-                PermisosSistema.InventarioAdministrar
+                PermisosSistema.InventarioAdministrar,
+                PermisosSistema.IntegracionesVer,
+                PermisosSistema.IntegracionesConsumir,
+                PermisosSistema.IntegracionesRevertir,
+                PermisosSistema.IntegracionesMapeosAdministrar
             ]),
             (RolesSistema.CajeroFarmacia, "Cajero de Farmacia", "Operación de ventas e inventario", false,
             [
-                PermisosSistema.OperacionInventario
+                PermisosSistema.OperacionInventario,
+                PermisosSistema.IntegracionesVer,
+                PermisosSistema.IntegracionesConsumir,
+                PermisosSistema.IntegracionesRevertir
             ])
         };
 
@@ -153,6 +163,50 @@ public sealed class DatabaseInitializer(
         logger.LogInformation("Se crearon {Cantidad} motivos de merma por defecto.", nuevos.Count);
     }
 
+
+    private async Task SeedIntegracionesAsync(CancellationToken cancellationToken)
+    {
+        var definidas = new (string Codigo, string Nombre)[]
+        {
+            ("POS", "Punto de venta"),
+            ("HIS", "Sistema hospitalario"),
+            ("MOSTRADOR", "Mostrador fallback (sin HIS/POS)")
+        };
+
+        var codigos = definidas.Select(x => x.Codigo).ToArray();
+        var existentes = await dbContext.IntegracionesSistemas
+            .Where(x => codigos.Contains(x.Codigo))
+            .ToDictionaryAsync(x => x.Codigo, StringComparer.OrdinalIgnoreCase, cancellationToken);
+
+        var cambios = false;
+        foreach (var (codigo, nombre) in definidas)
+        {
+            if (existentes.TryGetValue(codigo, out var integracion))
+            {
+                if (integracion.Nombre != nombre)
+                {
+                    integracion.Nombre = nombre;
+                    cambios = true;
+                }
+                continue;
+            }
+
+            dbContext.IntegracionesSistemas.Add(new IntegracionSistema
+            {
+                Codigo = codigo,
+                Nombre = nombre,
+                Activo = true,
+                ModoImpuestoPorDefecto = ModoImpuestoConsumo.CalculadoPorInventario
+            });
+            cambios = true;
+        }
+
+        if (cambios)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            logger.LogInformation("Integraciones POS/HIS verificadas/sembradas.");
+        }
+    }
     private async Task SeedAparienciaAsync(CancellationToken cancellationToken)
     {
         if (await dbContext.ConfiguracionesApariencia
@@ -227,3 +281,7 @@ public sealed class DatabaseInitializer(
         }
     }
 }
+
+
+
+

@@ -1,0 +1,535 @@
+@page "/integraciones/consumos"
+@attribute [Authorize(Policy = PermisosWeb.IntegracionesVer)]
+@inject IApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Consumos externos</PageTitle>
+
+<div class="page-head no-imprimir">
+    <div>
+        <h1>Consumos externos (POS / HIS)</h1>
+        <p class="page-subtitle">Auditoría, reproducción de pendientes y reversiones de consumos recibidos.</p>
+    </div>
+    <a class="btn btn-outline-primary" href="/integraciones/mapeos">Mapeos de artículos</a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-danger no-imprimir">@error</div>
+}
+@if (!string.IsNullOrWhiteSpace(mensaje))
+{
+    <div class="alert alert-success no-imprimir">@mensaje</div>
+}
+
+<div class="card mb-4 no-imprimir">
+    <div class="card-header">Filtros</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-3">
+                <label class="form-label">Sistema</label>
+                <select class="form-select" @bind="filtroSistema">
+                    <option value="">Todos</option>
+                    <option value="POS">POS</option>
+                    <option value="HIS">HIS</option>
+                    <option value="MOSTRADOR">MOSTRADOR</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Estado</label>
+                <select class="form-select" @bind="filtroEstado">
+                    <option value="">Todos</option>
+                    @foreach (var estado in Estados)
+                    {
+                        <option value="@estado">@estado</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Sucursal</label>
+                <select class="form-select" @bind="filtroSucursalId">
+                    <option value="0">Todas</option>
+                    @foreach (var sucursal in sucursales)
+                    {
+                        <option value="@sucursal.Id">@sucursal.Codigo - @sucursal.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Buscar</label>
+                <input class="form-control" @bind="filtroBuscar" placeholder="Referencia, sistema, error..." />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Desde</label>
+                <input type="date" class="form-control" @bind="filtroDesde" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Hasta</label>
+                <input type="date" class="form-control" @bind="filtroHasta" />
+            </div>
+            <div class="col-md-6 d-flex align-items-end gap-2">
+                <button class="btn btn-primary" @onclick="() => Consultar(1)" disabled="@cargando">Buscar</button>
+                <button class="btn btn-outline-secondary" @onclick="Limpiar" disabled="@cargando">Limpiar</button>
+                <button class="btn btn-outline-success" @onclick="ExportarExcel" disabled="@cargando">Excel</button>
+                <button class="btn btn-outline-danger" @onclick="ExportarPdf" disabled="@cargando">PDF</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (reversion is not null)
+{
+    <div class="alert alert-info no-imprimir">
+        Reversión @reversion.ReferenciaReversion: @reversion.Lineas.Count línea(s),
+        total reintegrado @reversion.TotalReintegrado.ToString("N2"). Estado del consumo: @reversion.EstadoConsumo.
+    </div>
+}
+
+@if (detalle is not null)
+{
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Detalle @detalle.Sistema / @detalle.ReferenciaExterna</span>
+            <button class="btn btn-sm btn-outline-secondary no-imprimir" @onclick="() => detalle = null">Cerrar</button>
+        </div>
+        <div class="card-body">
+            <p>
+                Estado: <strong>@detalle.Estado</strong> |
+                Base: @detalle.BaseImponible.ToString("N2") |
+                Impuesto: @detalle.Impuesto.ToString("N2") |
+                Total: @detalle.Total.ToString("N2") |
+                Costo: @detalle.CostoTotal.ToString("N2") |
+                Intentos: @detalle.Intentos
+            </p>
+            @if (!string.IsNullOrWhiteSpace(detalle.MensajeError))
+            {
+                <div class="alert alert-warning">@detalle.MensajeError</div>
+            }
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th>Código externo</th>
+                            <th>Artículo</th>
+                            <th>Cantidad</th>
+                            <th>Revertida</th>
+                            <th>Impuesto</th>
+                            <th>Total</th>
+                            <th>Lotes FEFO</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var linea in detalle.Lineas)
+                        {
+                            <tr>
+                                <td>@linea.CodigoExterno</td>
+                                <td>@linea.ArticuloCodigo - @linea.ArticuloNombre</td>
+                                <td>@linea.Cantidad</td>
+                                <td>@linea.CantidadRevertida</td>
+                                <td>@linea.Impuesto.ToString("N2") (@linea.TipoImpuesto)</td>
+                                <td>@linea.TotalLinea.ToString("N2")</td>
+                                <td>
+                                    @foreach (var lote in linea.Lotes)
+                                    {
+                                        <div>@lote.CodigoLote · vence @lote.FechaVencimiento · @lote.Cantidad uds. · costo @lote.CostoUnitario.ToString("N2")</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@if (reversionForm is not null && detalle is not null)
+{
+    <AuthorizeView Policy="@PermisosWeb.IntegracionesRevertir">
+        <Authorized>
+            <div class="card mb-4 no-imprimir">
+                <div class="card-header">Revertir consumo @detalle.ReferenciaExterna</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Referencia de reversión</label>
+                            <input class="form-control" @bind="reversionForm.ReferenciaReversion" maxlength="100" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label">Motivo</label>
+                            <input class="form-control" @bind="reversionForm.Motivo" maxlength="500" />
+                        </div>
+                    </div>
+                    <div class="table-responsive mt-3">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Código externo</th>
+                                    <th>Disponible para revertir</th>
+                                    <th>Cantidad a revertir</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var linea in reversionForm.Lineas)
+                                {
+                                    <tr>
+                                        <td>@linea.CodigoExterno</td>
+                                        <td>@linea.Disponible</td>
+                                        <td><input type="number" class="form-control" min="0" max="@linea.Disponible" @bind="linea.Cantidad" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <button class="btn btn-danger" @onclick="ConfirmarReversion" disabled="@guardando">Confirmar reversión</button>
+                    <button class="btn btn-outline-secondary" @onclick="() => reversionForm = null">Cancelar</button>
+                </div>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Consumos registrados</span>
+        @if (resultado is not null)
+        {
+            <span class="text-muted small">@resultado.TotalItems registro(s)</span>
+        }
+    </div>
+    <div class="card-body">
+        @if (cargando)
+        {
+            <p class="text-muted mb-0">Cargando...</p>
+        }
+        else if (resultado is null || resultado.Items.Count == 0)
+        {
+            <p class="text-muted mb-0">No hay consumos para los filtros seleccionados.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>Sistema</th>
+                            <th>Referencia</th>
+                            <th>Sucursal</th>
+                            <th>Estado</th>
+                            <th>Fecha evento</th>
+                            <th>Líneas</th>
+                            <th>Total</th>
+                            <th>Reintegrado</th>
+                            <th>Intentos</th>
+                            <th class="no-imprimir">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in resultado.Items)
+                        {
+                            <tr>
+                                <td>@item.Sistema</td>
+                                <td>@item.ReferenciaExterna</td>
+                                <td>@item.SucursalNombre</td>
+                                <td><span class="badge @ClaseEstado(item.Estado)">@item.Estado</span></td>
+                                <td>@item.FechaEvento.LocalDateTime.ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>@item.CantidadLineas</td>
+                                <td class="text-end">@item.Total.ToString("N2")</td>
+                                <td class="text-end">@item.TotalReintegrado.ToString("N2")</td>
+                                <td>@item.Intentos</td>
+                                <td class="no-imprimir">
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => VerDetalle(item)">Ver</button>
+                                    @if (item.Estado is "Pendiente" or "Rechazado")
+                                    {
+                                        <AuthorizeView Policy="@PermisosWeb.IntegracionesConsumir">
+                                            <Authorized>
+                                                <button class="btn btn-sm btn-outline-warning" @onclick="() => Reintentar(item)">Reintentar</button>
+                                            </Authorized>
+                                        </AuthorizeView>
+                                    }
+                                    @if (item.Estado is "Procesado" or "ParcialmenteRevertido")
+                                    {
+                                        <AuthorizeView Policy="@PermisosWeb.IntegracionesRevertir">
+                                            <Authorized>
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => IniciarReversion(item)">Revertir</button>
+                                            </Authorized>
+                                        </AuthorizeView>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <Paginator Page="resultado.Page" PageSize="resultado.PageSize" TotalItems="resultado.TotalItems" OnPageChanged="Consultar" />
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly string[] Estados =
+    [
+        "Procesado", "Pendiente", "Rechazado", "Revertido", "ParcialmenteRevertido"
+    ];
+
+    private readonly List<SucursalDto> sucursales = [];
+    private PagedResult<ConsumoExternoResumenWeb>? resultado;
+    private ConsumoExternoResultadoWeb? detalle;
+    private ReversionConsumoResultadoWeb? reversion;
+    private ReversionForm? reversionForm;
+
+    private string filtroSistema = string.Empty;
+    private string filtroEstado = string.Empty;
+    private int filtroSucursalId;
+    private string filtroBuscar = string.Empty;
+    private DateTime? filtroDesde;
+    private DateTime? filtroHasta;
+
+    private bool cargando;
+    private bool guardando;
+    private string? error;
+    private string? mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sucursales.AddRange(await Api.GetAsync<List<SucursalDto>>("/api/sucursales?activo=true") ?? []);
+            await Consultar(1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Consultar(int pagina)
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            resultado = await Api.GetAsync<PagedResult<ConsumoExternoResumenWeb>>(ConstruirQuery((int?)pagina));
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task Limpiar()
+    {
+        filtroSistema = string.Empty;
+        filtroEstado = string.Empty;
+        filtroSucursalId = 0;
+        filtroBuscar = string.Empty;
+        filtroDesde = null;
+        filtroHasta = null;
+        detalle = null;
+        reversion = null;
+        reversionForm = null;
+        await Consultar(1);
+    }
+
+    private string ConstruirQuery(int? pagina)
+    {
+        var query = pagina.HasValue
+            ? $"/api/integraciones/ventas/consumos?page={pagina.Value}&pageSize=50&desc=true"
+            : "/api/integraciones/ventas/consumos/export?desc=true";
+        if (!string.IsNullOrWhiteSpace(filtroSistema)) query += $"&sistema={Uri.EscapeDataString(filtroSistema.Trim())}";
+        if (!string.IsNullOrWhiteSpace(filtroEstado)) query += $"&estado={Uri.EscapeDataString(filtroEstado)}";
+        if (filtroSucursalId > 0) query += $"&sucursalId={filtroSucursalId}";
+        if (!string.IsNullOrWhiteSpace(filtroBuscar)) query += $"&buscar={Uri.EscapeDataString(filtroBuscar.Trim())}";
+        if (filtroDesde.HasValue) query += $"&desde={Uri.EscapeDataString(new DateTimeOffset(filtroDesde.Value.Date, TimeSpan.Zero).ToString("O"))}";
+        if (filtroHasta.HasValue)
+        {
+            var fin = filtroHasta.Value.Date.AddDays(1).AddTicks(-1);
+            query += $"&hasta={Uri.EscapeDataString(new DateTimeOffset(fin, TimeSpan.Zero).ToString("O"))}";
+        }
+        return query;
+    }
+
+    private Task ExportarExcel() => Exportar("xlsx");
+
+    private Task ExportarPdf() => Exportar("pdf");
+
+    private async Task Exportar(string formato)
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            var query = $"{ConstruirQuery(null)}&formato={formato}";
+            var archivo = await Api.DownloadAsync(query);
+            var base64 = Convert.ToBase64String(archivo.Content);
+            await JS.InvokeVoidAsync("inventarioDescargas.descargarBase64", archivo.FileName, archivo.ContentType, base64);
+        }
+        catch (Exception ex)
+        {
+            error = $"No se pudo exportar: {ex.Message}";
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task VerDetalle(ConsumoExternoResumenWeb item)
+    {
+        error = null;
+        try
+        {
+            detalle = await Api.GetAsync<ConsumoExternoResultadoWeb>(
+                $"/api/integraciones/ventas/consumo/{Uri.EscapeDataString(item.Sistema)}/{Uri.EscapeDataString(item.ReferenciaExterna)}");
+            reversionForm = null;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Reintentar(ConsumoExternoResumenWeb item)
+    {
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            var path = $"/api/integraciones/ventas/consumo/{Uri.EscapeDataString(item.Sistema)}/{Uri.EscapeDataString(item.ReferenciaExterna)}/reintentar";
+            detalle = await Api.PostAsync<object, ConsumoExternoResultadoWeb>(path, new { });
+            mensaje = detalle?.Estado == "Procesado"
+                ? "Consumo reprocesado correctamente."
+                : $"El consumo sigue pendiente: {detalle?.MensajeError}";
+            await Consultar(resultado?.Page ?? 1);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private async Task IniciarReversion(ConsumoExternoResumenWeb item)
+    {
+        error = null;
+        try
+        {
+            detalle ??= await Api.GetAsync<ConsumoExternoResultadoWeb>(
+                $"/api/integraciones/ventas/consumo/{Uri.EscapeDataString(item.Sistema)}/{Uri.EscapeDataString(item.ReferenciaExterna)}");
+            if (detalle is null) return;
+
+            reversionForm = new ReversionForm
+            {
+                Sistema = detalle.Sistema,
+                ReferenciaExterna = detalle.ReferenciaExterna,
+                ReferenciaReversion = $"REV-{DateTime.Now:yyyyMMddHHmmss}-{Guid.NewGuid():N[..6]}",
+                Lineas = detalle.Lineas
+                    .Select(x => new ReversionLineaForm
+                    {
+                        CodigoExterno = x.CodigoExterno,
+                        Disponible = Math.Max(0, x.Cantidad - x.CantidadRevertida),
+                        Cantidad = Math.Max(0, x.Cantidad - x.CantidadRevertida)
+                    })
+                    .Where(x => x.Disponible > 0)
+                    .ToList()
+            };
+            reversion = null;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task ConfirmarReversion()
+    {
+        if (reversionForm is null) return;
+        if (string.IsNullOrWhiteSpace(reversionForm.ReferenciaReversion))
+        {
+            error = "La referencia de reversión es obligatoria.";
+            return;
+        }
+
+        var lineas = reversionForm.Lineas.Where(x => x.Cantidad > 0).ToList();
+        if (lineas.Count == 0)
+        {
+            error = "Indique al menos una cantidad a revertir.";
+            return;
+        }
+
+        guardando = true;
+        error = null;
+        mensaje = null;
+        try
+        {
+            var request = new ReversionConsumoRequestWeb
+            {
+                Sistema = reversionForm.Sistema,
+                ReferenciaExterna = reversionForm.ReferenciaExterna,
+                ReferenciaReversion = reversionForm.ReferenciaReversion.Trim(),
+                Motivo = reversionForm.Motivo,
+                Lineas = lineas.Select(x => new ReversionConsumoLineaRequestWeb
+                {
+                    CodigoExterno = x.CodigoExterno,
+                    Cantidad = x.Cantidad
+                }).ToList()
+            };
+
+            reversion = await Api.PostAsync<ReversionConsumoRequestWeb, ReversionConsumoResultadoWeb>(
+                "/api/integraciones/ventas/reversion", request);
+            reversionForm = null;
+            mensaje = "Reversión registrada correctamente.";
+            await Consultar(resultado?.Page ?? 1);
+            if (detalle is not null)
+            {
+                await VerDetalle(new ConsumoExternoResumenWeb
+                {
+                    Sistema = request.Sistema,
+                    ReferenciaExterna = request.ReferenciaExterna
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private static string ClaseEstado(string estado) => estado switch
+    {
+        "Procesado" => "text-bg-success",
+        "Pendiente" => "text-bg-warning",
+        "Rechazado" => "text-bg-danger",
+        "Revertido" => "text-bg-secondary",
+        "ParcialmenteRevertido" => "text-bg-info",
+        _ => "text-bg-light"
+    };
+
+    private sealed class ReversionForm
+    {
+        public string Sistema { get; set; } = string.Empty;
+        public string ReferenciaExterna { get; set; } = string.Empty;
+        public string ReferenciaReversion { get; set; } = string.Empty;
+        public string? Motivo { get; set; }
+        public List<ReversionLineaForm> Lineas { get; set; } = [];
+    }
+
+    private sealed class ReversionLineaForm
+    {
+        public string CodigoExterno { get; set; } = string.Empty;
+        public int Disponible { get; set; }
+        public int Cantidad { get; set; }
+    }
+}
